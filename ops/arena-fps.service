@@ -1,0 +1,17 @@
+[Unit]
+Description=Arena FPS multiplayer game server
+After=network.target
+
+[Service]
+Type=simple
+User=mason
+Group=mason
+WorkingDirectory=/opt/arena-fps
+Environment=PORT=3002
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /opt/arena-fps/server/index.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

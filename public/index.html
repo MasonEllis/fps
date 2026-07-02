@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ARENA // FPS</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- ============ MAIN MENU ============ -->
+  <div id="menu" class="overlay">
+    <div class="menu-card">
+      <h1 class="logo">ARENA<span>//</span>FPS</h1>
+      <p class="tagline">Public lobby &middot; last squad standing wins bragging rights</p>
+      <input id="nameInput" type="text" maxlength="16" placeholder="Enter your callsign" autocomplete="off" />
+      <div class="mic-setup">
+        <label class="mic-label" for="micSelect">Microphone</label>
+        <select id="micSelect" class="mic-select">
+          <option value="">Click "Set up mic" below first</option>
+        </select>
+        <button id="micSetupBtn" type="button" class="btn-mic">Set up mic</button>
+        <p id="micInfo" class="mic-info">Voice chat needs mic access before you join.</p>
+      </div>
+      <button id="joinBtn" class="btn-primary">JOIN PUBLIC LOBBY</button>
+      <button id="practiceBtn" class="btn-practice">PRACTICE MODE</button>
+      <button class="btn-secondary" disabled title="Coming soon">PRIVATE LOBBY — COMING SOON</button>
+      <div class="controls-hint">
+        <div><kbd>W A S D</kbd> move</div>
+        <div><kbd>SHIFT</kbd> sprint</div>
+        <div><kbd>SPACE</kbd> jump</div>
+        <div><kbd>MOUSE</kbd> aim / fire</div>
+        <div><kbd>R</kbd> reload</div>
+        <div><kbd>TAB</kbd> scoreboard</div>
+        <div><kbd>V</kbd> toggle voice</div>
+      </div>
+      <p id="menuStatus" class="menu-status"></p>
+    </div>
+  </div>
+
+  <!-- ============ HUD ============ -->
+  <div id="hud" class="hidden">
+    <div id="crosshair">
+      <span class="ch-line ch-t"></span><span class="ch-line ch-b"></span>
+      <span class="ch-line ch-l"></span><span class="ch-line ch-r"></span>
+      <span id="hitmarker"></span>
+    </div>
+
+    <div id="damageVignette"></div>
+
+    <div class="hud-bottom-left">
+      <div id="livesRow"></div>
+      <div class="health-wrap">
+        <div class="hp-label">HP</div>
+        <div class="health-bar"><div id="healthFill"></div></div>
+        <div id="healthNum">100</div>
+      </div>
+    </div>
+
+    <div class="hud-bottom-right">
+      <div id="boosts"></div>
+      <div id="ammoBox">
+        <span id="ammoMag">30</span><span class="ammo-sep">/</span><span id="ammoReserve">90</span>
+      </div>
+      <div id="reloadHint" class="hidden">RELOADING…</div>
+    </div>
+
+    <div id="killfeed"></div>
+
+    <div id="voiceStatus" class="voice-status hidden">VOICE OFF</div>
+
+    <div id="lobbyPanel" class="lobby-panel hidden">
+      <div class="lobby-header">
+        <span class="lobby-title">LOBBY</span>
+        <span id="lobbyCount" class="lobby-count">0</span>
+      </div>
+      <div class="lobby-legend" aria-hidden="true">
+        <span class="lobby-legend-item talking">ON</span>
+        <span class="lobby-legend-item muted">OFF</span>
+      </div>
+      <ul id="lobbyList" class="lobby-list"></ul>
+    </div>
+
+    <div class="hud-top-center" id="topBanner"></div>
+
+    <div id="scoreboard" class="hidden">
+      <h2>SCOREBOARD</h2>
+      <table>
+        <thead><tr><th></th><th>PLAYER</th><th>KILLS</th><th>DEATHS</th><th>LIVES</th></tr></thead>
+        <tbody id="scoreRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ DEATH / ELIMINATED SCREENS ============ -->
+  <div id="deathScreen" class="overlay hidden">
+    <div class="death-card">
+      <h2 id="deathTitle">ELIMINATED BY</h2>
+      <p id="deathKiller">—</p>
+      <p id="respawnCountdown">Respawning in 3…</p>
+    </div>
+  </div>
+
+  <div id="elimScreen" class="overlay hidden">
+    <div class="death-card">
+      <h2>OUT OF LIVES</h2>
+      <p id="elimStats">—</p>
+      <button id="rejoinBtn" class="btn-primary">REDEPLOY</button>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js?v=4"></script>
+</body>
+</html>
