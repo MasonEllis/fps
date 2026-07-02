@@ -65,34 +65,36 @@ function createAR() {
   const group = new THREE.Group();
   const gunMat = GUN_MAT();
   const accentMat = ACCENT(0xff5722);
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.16, 0.65), gunMat);
+  // Receiver shifted forward — centered 0.65 body was edge-on during ADS and stock clipped behind camera.
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.16, 0.42), gunMat);
+  body.position.set(0, 0.02, -0.14);
   group.add(body);
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.34, 10), gunMat);
   barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.045, -0.46);
+  barrel.position.set(0, 0.05, -0.44);
   group.add(barrel);
   const mag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.11), gunMat);
-  mag.position.set(0, -0.17, 0.02);
+  mag.position.set(0, -0.17, -0.04);
   mag.rotation.x = 0.15;
   group.add(mag);
   const grip = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.16, 0.09), gunMat);
-  grip.position.set(0, -0.14, 0.22);
+  grip.position.set(0, -0.14, 0.12);
   grip.rotation.x = -0.3;
   group.add(grip);
   const stock = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.12, 0.22), gunMat);
-  stock.position.set(0, -0.02, 0.4);
+  stock.position.set(0, -0.01, 0.3);
   group.add(stock);
   const sight = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.1), accentMat);
-  sight.position.set(0, 0.11, -0.1);
+  sight.position.set(0, 0.11, -0.18);
   group.add(sight);
-  addIronSights(group, { rearZ: 0.1, frontZ: -0.26, y: 0.1 });
-  const { flash, flashLight } = addFlash(group);
+  addIronSights(group, { rearZ: -0.02, frontZ: -0.28, y: 0.1 });
+  const { flash, flashLight } = addFlash(group, -0.62, 0.08);
   group.position.set(0.32, -0.28, -0.58);
   return {
     group, flash, flashLight, recoilScale: 0.55,
-    adsPos: new THREE.Vector3(0, -0.13, -0.42),
-    adsScale: 1.08,
-    adsRot: { x: -0.1 },
+    adsPos: new THREE.Vector3(0, -0.15, -0.46),
+    adsScale: 1.06,
+    adsRot: { x: -0.11 },
     adsOcclude: [barrel],
   };
 }
