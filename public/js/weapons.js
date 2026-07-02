@@ -1,9 +1,24 @@
 import * as THREE from 'three';
 
-// First-person viewmodels for each weapon type, plus tracer and impact effects.
-
 const GUN_MAT = () => new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.4, metalness: 0.75 });
 const ACCENT = (hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.5, metalness: 0.4 });
+const SIGHT_MAT = () => new THREE.MeshStandardMaterial({
+  color: 0x3a424c, emissive: 0x151820, emissiveIntensity: 0.35, roughness: 0.3, metalness: 0.85,
+});
+
+function addIronSights(group, { rearZ, frontZ, y, rearSpread = 0.016 }) {
+  const mat = SIGHT_MAT();
+  const rearL = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.03, 0.028), mat);
+  rearL.position.set(-rearSpread, y, rearZ);
+  group.add(rearL);
+  const rearR = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.03, 0.028), mat);
+  rearR.position.set(rearSpread, y, rearZ);
+  group.add(rearR);
+  const front = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.048, 0.014), mat);
+  front.position.set(0, y + 0.01, frontZ);
+  group.add(front);
+  return { rearL, rearR, front };
+}
 
 function addFlash(group, z = -0.72, size = 0.08) {
   const flash = new THREE.Mesh(
@@ -34,9 +49,16 @@ function createPistol() {
   grip.position.set(0, -0.12, 0.06);
   grip.rotation.x = -0.2;
   group.add(grip);
+  addIronSights(group, { rearZ: 0.02, frontZ: -0.2, y: 0.06, rearSpread: 0.012 });
   const { flash, flashLight } = addFlash(group, -0.38, 0.05);
-  group.position.set(0.22, -0.3, -0.45);
-  return { group, flash, flashLight, recoilScale: 0.35 };
+  group.position.set(0.24, -0.32, -0.48);
+  return {
+    group, flash, flashLight, recoilScale: 0.35,
+    adsPos: new THREE.Vector3(0, -0.15, -0.38),
+    adsScale: 1.06,
+    adsRot: { x: -0.11 },
+    adsOcclude: [barrel],
+  };
 }
 
 function createAR() {
@@ -49,9 +71,6 @@ function createAR() {
   barrel.rotation.x = Math.PI / 2;
   barrel.position.set(0, 0.045, -0.46);
   group.add(barrel);
-  const sight = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.1), accentMat);
-  sight.position.set(0, 0.11, -0.1);
-  group.add(sight);
   const mag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.11), gunMat);
   mag.position.set(0, -0.17, 0.02);
   mag.rotation.x = 0.15;
@@ -63,9 +82,19 @@ function createAR() {
   const stock = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.12, 0.22), gunMat);
   stock.position.set(0, -0.02, 0.4);
   group.add(stock);
+  const sight = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.1), accentMat);
+  sight.position.set(0, 0.11, -0.1);
+  group.add(sight);
+  addIronSights(group, { rearZ: 0.1, frontZ: -0.26, y: 0.1 });
   const { flash, flashLight } = addFlash(group);
-  group.position.set(0.28, -0.26, -0.55);
-  return { group, flash, flashLight, recoilScale: 0.55 };
+  group.position.set(0.32, -0.28, -0.58);
+  return {
+    group, flash, flashLight, recoilScale: 0.55,
+    adsPos: new THREE.Vector3(0, -0.13, -0.42),
+    adsScale: 1.08,
+    adsRot: { x: -0.1 },
+    adsOcclude: [barrel],
+  };
 }
 
 function createSniper() {
@@ -87,7 +116,10 @@ function createSniper() {
   group.add(stock);
   const { flash, flashLight } = addFlash(group, -0.9, 0.1);
   group.position.set(0.3, -0.24, -0.6);
-  return { group, flash, flashLight, recoilScale: 0.9 };
+  return {
+    group, flash, flashLight, recoilScale: 0.9,
+    hideWhenScoped: true,
+  };
 }
 
 function createShotgun() {
@@ -106,9 +138,16 @@ function createShotgun() {
   const stock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.25), gunMat);
   stock.position.set(0, -0.02, 0.35);
   group.add(stock);
+  addIronSights(group, { rearZ: 0.08, frontZ: -0.3, y: 0.09, rearSpread: 0.018 });
   const { flash, flashLight } = addFlash(group, -0.65, 0.12);
-  group.position.set(0.3, -0.26, -0.52);
-  return { group, flash, flashLight, recoilScale: 0.75 };
+  group.position.set(0.32, -0.28, -0.54);
+  return {
+    group, flash, flashLight, recoilScale: 0.75,
+    adsPos: new THREE.Vector3(0, -0.14, -0.41),
+    adsScale: 1.06,
+    adsRot: { x: -0.09 },
+    adsOcclude: [barrel],
+  };
 }
 
 function createSMG() {
@@ -132,9 +171,16 @@ function createSMG() {
   const stock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.14), gunMat);
   stock.position.set(0, -0.02, 0.28);
   group.add(stock);
+  addIronSights(group, { rearZ: 0.06, frontZ: -0.22, y: 0.09 });
   const { flash, flashLight } = addFlash(group, -0.45, 0.06);
-  group.position.set(0.26, -0.28, -0.48);
-  return { group, flash, flashLight, recoilScale: 0.4 };
+  group.position.set(0.28, -0.30, -0.50);
+  return {
+    group, flash, flashLight, recoilScale: 0.4,
+    adsPos: new THREE.Vector3(0, -0.14, -0.4),
+    adsScale: 1.06,
+    adsRot: { x: -0.1 },
+    adsOcclude: [barrel],
+  };
 }
 
 const BUILDERS = {
@@ -154,7 +200,8 @@ export function createWeaponViewmodels(camera) {
     models[id] = {
       ...vm,
       basePos: vm.group.position.clone(),
-      recoil: 0, bobTime: 0, reloadAnim: 0,
+      baseScale: 1,
+      recoil: 0, bobTime: 0, reloadAnim: 0, adsBlend: 0,
     };
   }
   return {
@@ -162,49 +209,96 @@ export function createWeaponViewmodels(camera) {
     active: 'pistol',
     setActive(id) {
       if (!models[id]) return;
-      models[this.active].group.visible = false;
+      const prev = models[this.active];
+      if (prev) {
+        prev.group.visible = false;
+        prev.group.scale.setScalar(1);
+        if (prev.adsOcclude) {
+          for (const part of prev.adsOcclude) part.visible = true;
+        }
+      }
       this.active = id;
-      models[id].group.visible = true;
+      const next = models[id];
+      next.group.visible = true;
+      next.group.scale.setScalar(1);
+      next.group.rotation.set(0, 0, 0);
+      next.adsBlend = 0;
     },
     get activeModel() { return models[this.active]; },
   };
 }
 
-// Back-compat alias
-export function createViewmodel(camera) {
-  const vms = createWeaponViewmodels(camera);
-  return vms.models.ar;
-}
-
-export function updateViewmodel(vm, dt, moving, sprinting, reloading) {
+export function updateViewmodel(vm, dt, moving, sprinting, reloading, aiming = false) {
   vm.recoil = Math.max(0, vm.recoil - dt * 6);
-  if (moving) vm.bobTime += dt * (sprinting ? 11 : 7.5);
-  const bobX = Math.sin(vm.bobTime) * 0.012 * (moving ? 1 : 0);
-  const bobY = Math.abs(Math.cos(vm.bobTime)) * 0.014 * (moving ? 1 : 0);
+
+  const targetAds = aiming ? 1 : 0;
+  vm.adsBlend += (targetAds - vm.adsBlend) * Math.min(1, dt * 22);
+
+  if (vm.hideWhenScoped) {
+    vm.group.visible = !aiming;
+    if (aiming) return;
+  }
+
+  const t = vm.adsBlend;
+  const ease = t * t * (3 - 2 * t);
+  const adsPos = vm.adsPos;
+  const adsScale = vm.adsScale || 1.15;
+
+  if (vm.adsOcclude?.length) {
+    const hide = t > 0.15;
+    for (const part of vm.adsOcclude) part.visible = !hide;
+  }
+  if (vm.flash && t > 0.15) {
+    const flashing = vm.flashUntil && performance.now() < vm.flashUntil;
+    if (!flashing) vm.flash.visible = false;
+  }
+
+  const bobScale = (1 - t) * (moving && !aiming ? 1 : 0);
+  if (moving && !aiming) vm.bobTime += dt * (sprinting ? 11 : 7.5);
+  const bobX = Math.sin(vm.bobTime) * 0.012 * bobScale;
+  const bobY = Math.abs(Math.cos(vm.bobTime)) * 0.014 * bobScale;
+
   const targetReload = reloading ? 1 : 0;
   vm.reloadAnim += (targetReload - vm.reloadAnim) * Math.min(1, dt * 8);
-  const scale = vm.recoilScale || 0.55;
-  vm.group.position.x = vm.basePos.x + bobX;
-  vm.group.position.y = vm.basePos.y + bobY - vm.reloadAnim * 0.22;
-  vm.group.position.z = vm.basePos.z + vm.recoil * 0.09;
-  vm.group.rotation.x = vm.recoil * 0.14 * scale - vm.reloadAnim * 0.7;
+  const rScale = vm.recoilScale || 0.55;
+
+  const reloadDrop = vm.reloadAnim * 0.22;
+  const recoilKick = vm.recoil * 0.09;
+
+  if (adsPos) {
+    vm.group.position.x = THREE.MathUtils.lerp(vm.basePos.x, adsPos.x, ease) + bobX;
+    vm.group.position.y = THREE.MathUtils.lerp(vm.basePos.y, adsPos.y, ease) + bobY - reloadDrop;
+    vm.group.position.z = THREE.MathUtils.lerp(vm.basePos.z, adsPos.z, ease) + recoilKick;
+    vm.group.scale.setScalar(THREE.MathUtils.lerp(1, adsScale, ease));
+  } else {
+    vm.group.position.x = vm.basePos.x + bobX;
+    vm.group.position.y = vm.basePos.y + bobY - reloadDrop;
+    vm.group.position.z = vm.basePos.z + recoilKick;
+    vm.group.scale.setScalar(1);
+  }
+
+  const adsPitch = (vm.adsRot?.x ?? 0) * ease;
+  const adsYaw = (vm.adsRot?.y ?? 0) * ease;
+  vm.group.rotation.x = vm.recoil * 0.14 * rScale - vm.reloadAnim * 0.7 + adsPitch;
+  vm.group.rotation.y = adsYaw;
   vm.group.rotation.z = vm.reloadAnim * 0.4;
 }
 
 export function triggerViewmodelShot(vm) {
   const scale = vm.recoilScale || 0.55;
   vm.recoil = Math.min(1.4, vm.recoil + scale);
+  vm.flashUntil = performance.now() + 55;
   vm.flash.visible = true;
   vm.flash.rotation.z = Math.random() * Math.PI * 2;
   vm.flash.scale.setScalar(0.8 + Math.random() * 0.5);
   vm.flashLight.intensity = 12;
   setTimeout(() => {
-    vm.flash.visible = false;
-    vm.flashLight.intensity = 0;
-  }, 50);
+    if (!vm.flashUntil || performance.now() >= vm.flashUntil) {
+      vm.flash.visible = false;
+      vm.flashLight.intensity = 0;
+    }
+  }, 55);
 }
-
-// ---------- tracers + impact sparks ----------
 
 export class EffectsPool {
   constructor(scene) {

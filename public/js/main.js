@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PLAYER_EYE, raycastWorld } from '../shared/map.js';
-import { getWeaponDef, spreadDirection } from '../shared/weapons.js';
+import { getWeaponDef, spreadDirection, HIP_FOV } from '../shared/weapons.js';
 import { buildWorld, buildPowerups, buildWeaponPads, animatePowerups, animateWeaponPads, setPowerupActive } from './world.js';
 import { createAvatar, updateAvatar, setAvatarWeapon, flashMuzzle } from './avatar.js';
 import { FirstPersonControls } from './controls.js';
@@ -68,9 +68,11 @@ const me = {
   equippedWeapon: 'pistol',
   ammo: { pistol: { mag: 12, reserve: 48 } },
   reloading: false, reloadEndsAt: 0,
-  lastShotAt: 0, mouseDown: false,
+  lastShotAt: 0, mouseDown: false, aiming: false,
   spd: false, dmg: false,
 };
+
+const DEFAULT_FOV = HIP_FOV;
 
 function activeWeaponId() {
   if (me.activeSlot === 'primary' && me.primaryWeapon) return me.primaryWeapon;
@@ -91,6 +93,25 @@ function syncWeaponHud() {
   hud.setWeapon(w.label, me.activeSlot, me.primaryWeapon);
   hud.setAmmo(ammo.mag, ammo.reserve);
   viewmodels.setActive(me.equippedWeapon);
+  updateAdsState();
+}
+
+function updateAdsState() {
+  if (!controls || !hud) return;
+  const w = activeWeapon();
+  controls.aiming = me.aiming && me.alive;
+  controls.adsSpeedMult = controls.aiming ? (w.adsSpeedMult ?? 1) : 1;
+  controls.adsSensMult = controls.aiming ? (w.adsSensMult ?? 1) : 1;
+  hud.setAds(controls.aiming, !!(w.scoped && controls.aiming));
+}
+
+function updateAdsFov(dt) {
+  const w = activeWeapon();
+  const vm = viewmodels.activeModel;
+  const blend = vm?.adsBlend ?? (me.aiming ? 1 : 0);
+  const target = DEFAULT_FOV + ((w.adsFov ?? DEFAULT_FOV) - DEFAULT_FOV) * blend;
+  camera.fov += (target - camera.fov) * Math.min(1, dt * 22);
+  camera.updateProjectionMatrix();
 }
 
 function switchWeaponSlot(slot) {
@@ -176,10 +197,11 @@ function tryShoot() {
   _origin.copy(camera.position);
   net.sendShoot(_origin, _dir);
 
+  const spread = me.aiming ? weapon.spread * (weapon.adsSpreadMult ?? 0.5) : weapon.spread;
   const bdx = _dir.x, bdy = _dir.y, bdz = _dir.z;
   let bestDist = weapon.range;
   for (let p = 0; p < (weapon.pellets || 1); p++) {
-    const [nx, ny, nz] = spreadDirection(bdx, bdy, bdz, weapon.spread);
+    const [nx, ny, nz] = spreadDirection(bdx, bdy, bdz, spread);
     const dist = raycastWorld(_origin.x, _origin.y, _origin.z, nx, ny, nz, weapon.range);
     if (dist < bestDist) bestDist = dist;
   }
@@ -307,6 +329,8 @@ function setupNetHandlers() {
 
     if (msg.id === net.myId) {
       me.alive = false;
+      me.aiming = false;
+      updateAdsState();
       me.lives = msg.livesLeft;
       hud.setLives(me.lives);
       controls.enabled = false;
@@ -563,12 +587,34 @@ document.getElementById('rejoinBtn').addEventListener('click', () => {
 
 // ---------- input ----------
 
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
 canvas.addEventListener('mousedown', (e) => {
   if (!joined) return;
   if (!controls.isLocked) { controls.lock(); return; }
-  if (e.button === 0) me.mouseDown = true;
+  if (e.button === 0) {
+    me.mouseDown = true;
+    if (activeWeapon().automatic === false) tryShoot();
+  }
+  if (e.button === 2 && me.alive) {
+    me.aiming = true;
+    updateAdsState();
+  }
 });
-document.addEventListener('mouseup', (e) => { if (e.button === 0) me.mouseDown = false; });
+document.addEventListener('mouseup', (e) => {
+  if (e.button === 0) me.mouseDown = false;
+  if (e.button === 2) {
+    me.aiming = false;
+    updateAdsState();
+  }
+});
+
+document.addEventListener('pointerlockchange', () => {
+  if (joined && controls && !controls.isLocked && me.aiming) {
+    me.aiming = false;
+    updateAdsState();
+  }
+});
 
 document.addEventListener('wheel', (e) => {
   if (!joined || !controls?.isLocked || !me.alive) return;
@@ -620,9 +666,10 @@ function animate() {
 
   if (joined) {
     controls.update(dt);
-    updateViewmodel(viewmodels.activeModel, dt, controls.moving, controls.sprinting, me.reloading);
+    updateAdsFov(dt);
+    updateViewmodel(viewmodels.activeModel, dt, controls.moving, controls.sprinting, me.reloading, me.aiming);
 
-    if (me.mouseDown && controls.isLocked) tryShoot();
+    if (me.mouseDown && controls.isLocked && activeWeapon().automatic !== false) tryShoot();
 
     // footsteps
     if (controls.moving && controls.onGround && me.alive) {

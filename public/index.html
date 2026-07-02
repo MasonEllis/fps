@@ -38,7 +38,7 @@
         <div><kbd>W A S D</kbd> move</div>
         <div><kbd>SHIFT</kbd> sprint</div>
         <div><kbd>SPACE</kbd> jump</div>
-        <div><kbd>MOUSE</kbd> aim / fire</div>
+        <div><kbd>MOUSE</kbd> fire · <kbd>RMB</kbd> aim</div>
         <div><kbd>SCROLL</kbd> switch pistol / primary</div>
         <div>Outer walls — walk onto pads for primaries</div>
         <div><kbd>R</kbd> reload</div>
@@ -54,7 +54,22 @@
     <div id="crosshair">
       <span class="ch-line ch-t"></span><span class="ch-line ch-b"></span>
       <span class="ch-line ch-l"></span><span class="ch-line ch-r"></span>
+      <span class="ch-dot"></span>
       <span id="hitmarker"></span>
+    </div>
+
+    <div id="scopeOverlay" class="hidden">
+      <div class="scope-mask"></div>
+      <div class="scope-glass"></div>
+      <div class="scope-ring"></div>
+      <div class="scope-reticle">
+        <span class="scope-line scope-h"></span>
+        <span class="scope-line scope-v"></span>
+        <span class="scope-mil scope-mil-t"></span>
+        <span class="scope-mil scope-mil-b"></span>
+        <span class="scope-mil scope-mil-l"></span>
+        <span class="scope-mil scope-mil-r"></span>
+      </div>
     </div>
 
     <div id="damageVignette"></div>
@@ -124,6 +139,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=5"></script>
+  <script type="module" src="js/main.js?v=15"></script>
 </body>
 </html>

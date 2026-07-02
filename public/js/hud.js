@@ -10,6 +10,7 @@ export class HUD {
       hud: $('hud'), menu: $('menu'), menuStatus: $('menuStatus'),
       healthFill: $('healthFill'), healthNum: $('healthNum'),
       livesRow: $('livesRow'),
+      crosshair: $('crosshair'), scopeOverlay: $('scopeOverlay'),
       weaponName: $('weaponName'), weaponSlot: $('weaponSlot'),
       ammoMag: $('ammoMag'), ammoReserve: $('ammoReserve'), reloadHint: $('reloadHint'),
       boosts: $('boosts'), killfeed: $('killfeed'),
@@ -63,6 +64,15 @@ export class HUD {
   setAmmo(mag, reserve) {
     this.el.ammoMag.textContent = mag;
     this.el.ammoReserve.textContent = reserve;
+  }
+
+  setAds(aiming, scoped) {
+    const ch = this.el.crosshair;
+    const scope = this.el.scopeOverlay;
+    if (scope) scope.classList.toggle('hidden', !aiming || !scoped);
+    if (!ch) return;
+    ch.classList.toggle('hidden', aiming && scoped);
+    ch.classList.toggle('ads', aiming && !scoped);
   }
 
   setReloading(on) {

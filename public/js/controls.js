@@ -24,11 +24,15 @@ export class FirstPersonControls {
 
     this.keys = new Set();
     this.moving = false;
+    this.aiming = false;
+    this.adsSpeedMult = 1;
+    this.adsSensMult = 1;
 
     this._onMouseMove = (e) => {
       if (!this.enabled || document.pointerLockElement !== this.dom) return;
-      this.yaw -= e.movementX * 0.0022;
-      this.pitch -= e.movementY * 0.0022;
+      const sens = 0.0022 * this.adsSensMult;
+      this.yaw -= e.movementX * sens;
+      this.pitch -= e.movementY * sens;
       this.pitch = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, this.pitch));
     };
     this._onKeyDown = (e) => {
@@ -111,9 +115,9 @@ export class FirstPersonControls {
 
     const forward = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
     const strafe = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
-    this.sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    this.sprinting = !this.aiming && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'));
 
-    let speed = this.config.moveSpeed;
+    let speed = this.config.moveSpeed * this.adsSpeedMult;
     if (this.sprinting && forward > 0) speed *= this.config.sprintMultiplier;
     if (Date.now() < this.speedBoostUntil) speed *= this.config.speedBoostMultiplier;
 

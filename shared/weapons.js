@@ -14,6 +14,12 @@ export const WEAPON_DEFS = {
     range: 120,
     pellets: 1,
     spread: 0,
+    adsFov: 62,
+    adsSpreadMult: 0.45,
+    adsSpeedMult: 0.65,
+    adsSensMult: 0.7,
+    scoped: false,
+    automatic: false,
   },
   ar: {
     id: 'ar',
@@ -28,6 +34,11 @@ export const WEAPON_DEFS = {
     range: 200,
     pellets: 1,
     spread: 0,
+    adsFov: 58,
+    adsSpreadMult: 0.15,
+    adsSpeedMult: 0.55,
+    adsSensMult: 0.6,
+    scoped: false,
   },
   sniper: {
     id: 'sniper',
@@ -42,6 +53,11 @@ export const WEAPON_DEFS = {
     range: 300,
     pellets: 1,
     spread: 0,
+    adsFov: 26,
+    adsSpreadMult: 0,
+    adsSpeedMult: 0.42,
+    adsSensMult: 0.48,
+    scoped: true,
   },
   shotgun: {
     id: 'shotgun',
@@ -56,6 +72,11 @@ export const WEAPON_DEFS = {
     range: 45,
     pellets: 8,
     spread: 0.085,
+    adsFov: 60,
+    adsSpreadMult: 0.35,
+    adsSpeedMult: 0.6,
+    adsSensMult: 0.65,
+    scoped: false,
   },
   smg: {
     id: 'smg',
@@ -70,8 +91,15 @@ export const WEAPON_DEFS = {
     range: 130,
     pellets: 1,
     spread: 0.025,
+    adsFov: 58,
+    adsSpreadMult: 0.2,
+    adsSpeedMult: 0.58,
+    adsSensMult: 0.62,
+    scoped: false,
   },
 };
+
+export const HIP_FOV = 78;
 
 // One primary at the center of each outer perimeter wall (inset so players can reach the pad).
 export const WEAPON_PICKUP_RADIUS = 2.8;
