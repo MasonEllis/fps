@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
-  ARENA_SIZE, OBSTACLES, PLAYER_RADIUS, PLAYER_EYE, rampHeightAt,
+  ARENA_SIZE, OBSTACLES, PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_EYE,
+  PLAYER_CROUCH_EYE, PLAYER_CROUCH_HEIGHT, CROUCH_SPEED_MULT, rampHeightAt,
 } from '../shared/map.js';
 
 const GRAVITY = 24;
@@ -27,6 +28,8 @@ export class FirstPersonControls {
     this.aiming = false;
     this.adsSpeedMult = 1;
     this.adsSensMult = 1;
+    this.crouchBlend = 0;
+    this._ctrlHeld = false;
 
     this._onMouseMove = (e) => {
       if (!this.enabled || document.pointerLockElement !== this.dom) return;
@@ -37,23 +40,51 @@ export class FirstPersonControls {
     };
     this._onKeyDown = (e) => {
       if (e.code === 'Tab') e.preventDefault();
+      if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
+        this._ctrlHeld = true;
+        return;
+      }
       this.keys.add(e.code);
     };
-    this._onKeyUp = (e) => this.keys.delete(e.code);
+    this._onKeyUp = (e) => {
+      if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
+        this._ctrlHeld = false;
+        return;
+      }
+      this.keys.delete(e.code);
+    };
+    this._onBlur = () => {
+      this._ctrlHeld = false;
+      this.keys.delete('ControlLeft');
+      this.keys.delete('ControlRight');
+    };
 
     document.addEventListener('mousemove', this._onMouseMove);
     document.addEventListener('keydown', this._onKeyDown);
     document.addEventListener('keyup', this._onKeyUp);
+    window.addEventListener('blur', this._onBlur);
   }
 
   lock() { this.dom.requestPointerLock(); }
   get isLocked() { return document.pointerLockElement === this.dom; }
+  get crouching() { return this.crouchBlend > 0.5; }
+  get eyeHeight() {
+    return THREE.MathUtils.lerp(PLAYER_EYE, PLAYER_CROUCH_EYE, this.crouchBlend);
+  }
+  get bodyHeight() {
+    return THREE.MathUtils.lerp(PLAYER_HEIGHT, PLAYER_CROUCH_HEIGHT, this.crouchBlend);
+  }
 
   setSpawn(x, y, z, yaw) {
     this.pos.set(x, y, z);
     this.vel.set(0, 0, 0);
     this.yaw = yaw;
     this.pitch = 0;
+    this.crouchBlend = 0;
+    this._ctrlHeld = false;
+    this.onGround = true;
+    this.keys.delete('ControlLeft');
+    this.keys.delete('ControlRight');
   }
 
   // Ground height under the player, taking obstacles they can stand on into account.
@@ -98,7 +129,8 @@ export class FirstPersonControls {
       const top = o.y + o.h / 2;
       const bottom = o.y - o.h / 2;
       if (p.y + STEP_UP >= top) continue;        // can step / stand on it
-      if (p.y + 1.8 <= bottom) continue;         // fully below (unused here)
+      const bodyH = this.crouchBlend > 0.05 ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
+      if (p.y + bodyH <= bottom) continue;
       const hw = o.w / 2 + PLAYER_RADIUS, hd = o.d / 2 + PLAYER_RADIUS;
       const ox = p.x - o.x, oz = p.z - o.z;
       if (Math.abs(ox) < hw && Math.abs(oz) < hd) {
@@ -115,9 +147,14 @@ export class FirstPersonControls {
 
     const forward = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
     const strafe = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
-    this.sprinting = !this.aiming && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'));
+    const targetCrouch = this._ctrlHeld && this.onGround ? 1 : 0;
+    this.crouchBlend += (targetCrouch - this.crouchBlend) * Math.min(1, dt * 14);
+
+    this.sprinting = !this.aiming && this.crouchBlend < 0.2
+      && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'));
 
     let speed = this.config.moveSpeed * this.adsSpeedMult;
+    speed *= THREE.MathUtils.lerp(1, CROUCH_SPEED_MULT, this.crouchBlend);
     if (this.sprinting && forward > 0) speed *= this.config.sprintMultiplier;
     if (Date.now() < this.speedBoostUntil) speed *= this.config.speedBoostMultiplier;
 
@@ -155,7 +192,7 @@ export class FirstPersonControls {
     }
 
     // camera
-    this.camera.position.set(this.pos.x, this.pos.y + PLAYER_EYE, this.pos.z);
+    this.camera.position.set(this.pos.x, this.pos.y + this.eyeHeight, this.pos.z);
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.yaw;
     this.camera.rotation.x = this.pitch;

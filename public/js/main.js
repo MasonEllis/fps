@@ -2,8 +2,12 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PLAYER_EYE, raycastWorld } from '../shared/map.js';
 import { getWeaponDef, spreadDirection, HIP_FOV } from '../shared/weapons.js';
+import { getEmoteDef, EMOTE_COOLDOWN_MS } from '../shared/emotes.js';
 import { buildWorld, buildPowerups, buildWeaponPads, animatePowerups, animateWeaponPads, setPowerupActive } from './world.js';
-import { createAvatar, updateAvatar, setAvatarWeapon, flashMuzzle } from './avatar.js';
+import {
+  createAvatar, updateAvatar, setAvatarWeapon, flashMuzzle,
+  makeEmoteSprite, setEmoteSpriteIcon, playAvatarEmote,
+} from './avatar.js';
 import { FirstPersonControls } from './controls.js';
 import { createWeaponViewmodels, updateViewmodel, triggerViewmodelShot, EffectsPool } from './weapons.js';
 import { NetClient } from './net.js';
@@ -70,7 +74,17 @@ const me = {
   reloading: false, reloadEndsAt: 0,
   lastShotAt: 0, mouseDown: false, aiming: false,
   spd: false, dmg: false,
+  emoteId: null, emoteUntil: 0,
 };
+
+const EMOTE_KEYS = {
+  Digit1: 'thumbs_up',
+  Digit2: 'salute',
+  Digit3: 'wave',
+};
+
+let localEmoteSprite = null;
+let lastEmoteAt = 0;
 
 const DEFAULT_FOV = HIP_FOV;
 
@@ -128,7 +142,7 @@ function switchWeaponSlot(slot) {
 // ---------- remote player management ----------
 
 function addRemote(info) {
-  if (info.id === net.myId || remotes.has(info.id)) return;
+  if (Number(info.id) === Number(net.myId) || remotes.has(info.id)) return;
   const avatar = createAvatar(info.name, info.color);
   avatar.root.position.set(info.pos[0], info.pos[1], info.pos[2]);
   avatar.root.visible = info.alive;
@@ -139,7 +153,8 @@ function addRemote(info) {
     target: {
       pos: new THREE.Vector3(info.pos[0], info.pos[1], info.pos[2]),
       yaw: info.yaw || 0, pitch: info.pitch || 0,
-      hp: info.hp, moving: false, spd: false, dmg: false,
+      hp: info.hp, moving: false, crouching: false, spd: false, dmg: false,
+      emote: null, emoteUntil: 0, equipped: 'pistol',
     },
   });
 }
@@ -169,6 +184,42 @@ function setTalking(id, talking) {
   if (p) p.talking = !!talking;
   voice.onTalkingChange(id, !!talking);
   refreshLobby();
+}
+
+function handleEmotePlay(id, emoteId, until) {
+  const def = getEmoteDef(emoteId);
+  if (!def) return;
+
+  if (Number(id) === Number(net.myId)) {
+    me.emoteId = emoteId;
+    me.emoteUntil = until;
+    hud.showEmote(def.label, def.icon);
+    if (!localEmoteSprite) {
+      localEmoteSprite = makeEmoteSprite(def.icon);
+      scene.add(localEmoteSprite);
+    } else {
+      setEmoteSpriteIcon(localEmoteSprite, def.icon);
+    }
+    localEmoteSprite.visible = true;
+    return;
+  }
+
+  const r = remotes.get(id);
+  if (!r) return;
+  r.target.emote = emoteId;
+  r.target.emoteUntil = until;
+  r.target.equipped = r.avatar.equipped;
+  playAvatarEmote(r.avatar, emoteId, until);
+}
+
+function triggerEmote(emoteId) {
+  if (!joined || !me.alive || !controls?.isLocked) return;
+  if (!getEmoteDef(emoteId)) return;
+  const t = Date.now();
+  if (t < lastEmoteAt + EMOTE_COOLDOWN_MS) return;
+  if (me.emoteUntil > t - 400) return;
+  lastEmoteAt = t;
+  net.sendEmote(emoteId);
 }
 
 // ---------- shooting ----------
@@ -270,14 +321,16 @@ function setupNetHandlers() {
         info.lives = s.lives; info.eliminated = s.elim;
         info.hp = s.hp; info.alive = s.alive;
       }
-      if (s.id === net.myId) {
+      if (Number(s.id) === Number(net.myId)) {
         me.hp = s.hp; me.lives = s.lives;
         me.kills = s.k; me.deaths = s.d;
         me.spd = s.spd; me.dmg = s.dmg;
         if (controls) controls.speedBoostUntil = s.spd ? Date.now() + 500 : 0;
-        hud.setHealth(me.hp);
-        hud.setLives(me.lives);
-        hud.setBoosts({ damage: s.dmg, speed: s.spd });
+        if (hud) {
+          hud.setHealth(me.hp);
+          hud.setLives(me.lives);
+          hud.setBoosts({ damage: s.dmg, speed: s.spd });
+        }
         continue;
       }
       const r = remotes.get(s.id);
@@ -287,9 +340,11 @@ function setupNetHandlers() {
       r.target.pitch = s.pitch;
       r.target.hp = s.hp;
       r.target.moving = s.mov;
+      r.target.crouching = !!s.cch;
       r.target.spd = s.spd;
       r.target.dmg = s.dmg;
       r.target.equipped = s.eq || 'ar';
+      r.target.emote = r.target.emoteUntil > Date.now() ? r.target.emote : null;
       setAvatarWeapon(r.avatar, s.eq || 'ar');
       r.avatar.root.visible = s.alive;
     }
@@ -316,6 +371,10 @@ function setupNetHandlers() {
     sfx.playHitmarker(msg.headshot);
   });
 
+  net.on('emote', (msg) => {
+    handleEmotePlay(msg.id, msg.emote, msg.until);
+  });
+
   net.on('damaged', (msg) => {
     me.hp = msg.hp;
     hud.setHealth(me.hp);
@@ -327,9 +386,12 @@ function setupNetHandlers() {
     const killerName = nameOf(msg.by);
     hud.killFeed(killerName, colorOf(msg.by), nameOf(msg.id), colorOf(msg.id), msg.headshot);
 
-    if (msg.id === net.myId) {
+    if (Number(msg.id) === Number(net.myId)) {
       me.alive = false;
       me.aiming = false;
+      me.emoteId = null;
+      me.emoteUntil = 0;
+      if (localEmoteSprite) localEmoteSprite.visible = false;
       updateAdsState();
       me.lives = msg.livesLeft;
       hud.setLives(me.lives);
@@ -342,17 +404,23 @@ function setupNetHandlers() {
       } else {
         hud.showDeath(killerName, config.respawnMs);
       }
-    } else if (msg.by === net.myId) {
+    } else if (Number(msg.by) === Number(net.myId)) {
       sfx.playKill();
       hud.banner(`You eliminated ${nameOf(msg.id)}${msg.headshot ? ' — HEADSHOT' : ''}`, 2000);
     }
     const r = remotes.get(msg.id);
-    if (r) r.avatar.root.visible = false;
+    if (r) {
+      r.avatar.root.visible = false;
+      r.target.emote = null;
+      r.target.emoteUntil = 0;
+      r.avatar.emoteBubble.visible = false;
+    }
   });
 
   net.on('respawn', (msg) => {
-    if (msg.id === net.myId) {
+    if (Number(msg.id) === Number(net.myId)) {
       me.alive = true;
+      me.eliminated = false;
       me.hp = msg.hp;
       me.activeSlot = 'sidearm';
       me.primaryWeapon = null;
@@ -378,7 +446,7 @@ function setupNetHandlers() {
 
   net.on('powerupTaken', (msg) => {
     setPowerupActive(powerupItems, msg.id, false);
-    if (msg.by === net.myId) {
+    if (Number(msg.by) === Number(net.myId)) {
       sfx.playPickup(msg.puType);
       const label = { health: '+40 HP', ammo: '+60 AMMO', speed: 'SPEED BOOST', damage: '2x DAMAGE' }[msg.puType];
       hud.banner(label, 1500);
@@ -440,6 +508,16 @@ function setupNetHandlers() {
 }
 
 let gameMode = 'public';
+
+function enterGame(spawn) {
+  if (!controls) return;
+  if (spawn?.pos) {
+    controls.setSpawn(spawn.pos[0], spawn.pos[1], spawn.pos[2], spawn.yaw ?? 0);
+  }
+  joined = true;
+  controls.enabled = true;
+  controls.update(0);
+}
 
 // ---------- join flow ----------
 
@@ -520,24 +598,25 @@ async function startGame(mode) {
   document.getElementById('menuStatus').textContent = 'Connecting…';
 
   try {
-    setupVoiceHandlers();
-    const preferredMic = micSelect.value || localStorage.getItem('fps-mic') || null;
     sfx.initAudio();
-    const voiceOk = await voice.acquireMic(preferredMic);
     const welcome = await net.connect(name, mode);
     gameMode = welcome.mode || mode;
     config = welcome.config;
     weapons = welcome.weapons;
     hud = new HUD(config);
     controls = new FirstPersonControls(camera, canvas, config);
-    setupNetHandlers();
+    enterGame(welcome.spawn);
+    net.flushHandlers();
 
     voice.setup(net);
     voice.setEnabled(gameMode !== 'practice');
+    setupVoiceHandlers();
+    const preferredMic = micSelect.value || localStorage.getItem('fps-mic') || null;
+    const voiceOk = await voice.acquireMic(preferredMic);
 
     for (const p of welcome.players) {
       roster.set(p.id, { ...p, talking: !!p.talking });
-      if (p.id === net.myId) continue;
+      if (Number(p.id) === Number(net.myId)) continue;
       addRemote(p);
     }
     for (const pu of welcome.powerups) {
@@ -565,8 +644,6 @@ async function startGame(mode) {
       voiceHudState = 'denied';
       hud.setVoiceStatus('denied', voice.getHudInfo());
     }
-    joined = true;
-    controls.enabled = true;
     controls.lock();
   } catch (err) {
     document.getElementById('menuStatus').textContent = err.message || 'Connection failed';
@@ -643,6 +720,8 @@ document.addEventListener('keydown', (e) => {
     hud.setScoreboardVisible(true);
     hud.updateScoreboard([...roster.values()], net.myId);
   }
+  const emoteId = EMOTE_KEYS[e.code];
+  if (emoteId && !e.repeat) triggerEmote(emoteId);
 });
 document.addEventListener('keyup', (e) => {
   if (!joined) return;
@@ -664,10 +743,10 @@ function animate() {
   animateWeaponPads(weaponPads, time);
   effects.update(dt);
 
-  if (joined) {
+  if (joined && controls) {
     controls.update(dt);
     updateAdsFov(dt);
-    updateViewmodel(viewmodels.activeModel, dt, controls.moving, controls.sprinting, me.reloading, me.aiming);
+    updateViewmodel(viewmodels.activeModel, dt, controls.moving, controls.sprinting, me.reloading, me.aiming, controls.crouchBlend);
 
     if (me.mouseDown && controls.isLocked && activeWeapon().automatic !== false) tryShoot();
 
@@ -687,9 +766,19 @@ function animate() {
 
     // network state @ 20Hz
     stateTimer -= dt;
-    if (stateTimer <= 0 && me.alive) {
-      net.sendState(controls.pos, controls.yaw, controls.pitch, controls.moving);
+    if (stateTimer <= 0 && me.alive && controls.enabled) {
+      net.sendState(controls.pos, controls.yaw, controls.pitch, controls.moving, controls.crouching);
       stateTimer = 0.05;
+    }
+
+    if (localEmoteSprite?.visible && controls) {
+      if (me.emoteUntil > Date.now()) {
+        localEmoteSprite.position.set(controls.pos.x, controls.pos.y + 2.2, controls.pos.z);
+        localEmoteSprite.position.y += Math.sin(time * 6) * 0.04;
+      } else {
+        localEmoteSprite.visible = false;
+        me.emoteId = null;
+      }
     }
 
     // remote avatars
@@ -707,4 +796,5 @@ function animate() {
 
   renderer.render(scene, camera);
 }
+setupNetHandlers();
 animate();

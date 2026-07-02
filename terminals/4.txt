@@ -1,0 +1,12 @@
+---
+pid: 13180
+cwd: "C:\Users\mason\source\repos\personal\playground\fps"
+command: "Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 1; cd \"C:\\Users\\mason\\source\\repos\\personal\\playground\\fps\"; node server/index.js"
+started_at: 2026-07-02T23:45:12.070Z
+running_for_ms: 810009   
+---
+Arena FPS server running at http://localhost:3000
+[PUBLIC] Host (#1) joined – 1 player(s)
+[PUBLIC] Latecomer (#2) joined – 2 player(s)
+[PUBLIC] Host (#1) left – 1 player(s)
+[PUBLIC] Latecomer (#2) left – 0 player(s)

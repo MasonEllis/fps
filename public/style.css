@@ -599,6 +599,16 @@ kbd {
   color: #ffd600;
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
 }
+.hud-top-center.emote-toast {
+  font-size: 28px;
+  letter-spacing: 1px;
+  color: #fff;
+  padding: 8px 18px;
+  border-radius: 12px;
+  background: rgba(10, 14, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+}
 
 #scoreboard {
   position: absolute; left: 50%; top: 50%;

@@ -26,6 +26,7 @@ export class HUD {
     };
     this._vignetteTimer = null;
     this._bannerTimer = null;
+    this._emoteTimer = null;
   }
 
   showGame() {
@@ -119,8 +120,19 @@ export class HUD {
 
   banner(text, ms = 2500) {
     this.el.topBanner.textContent = text;
+    this.el.topBanner.classList.remove('emote-toast');
     clearTimeout(this._bannerTimer);
     this._bannerTimer = setTimeout(() => { this.el.topBanner.textContent = ''; }, ms);
+  }
+
+  showEmote(label, icon) {
+    this.el.topBanner.textContent = `${icon}  ${label}`;
+    this.el.topBanner.classList.add('emote-toast');
+    clearTimeout(this._emoteTimer);
+    this._emoteTimer = setTimeout(() => {
+      this.el.topBanner.textContent = '';
+      this.el.topBanner.classList.remove('emote-toast');
+    }, 2400);
   }
 
   showDeath(killerName, respawnMs) {

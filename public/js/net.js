@@ -7,15 +7,42 @@ export class NetClient {
     this.handlers = new Map();
     this.myId = null;
     this.connected = false;
+    this._pending = [];
+    this._handlersReady = false;
   }
 
   on(type, fn) { this.handlers.set(type, fn); }
+
+  flushHandlers() {
+    this._handlersReady = true;
+    for (const msg of this._pending) {
+      const fn = this.handlers.get(msg.type);
+      if (fn) fn(msg);
+    }
+    this._pending = [];
+  }
+
+  _dispatch(msg) {
+    if (!this._handlersReady && msg.type !== 'welcome') {
+      this._pending.push(msg);
+      return;
+    }
+    const fn = this.handlers.get(msg.type);
+    if (fn) fn(msg);
+  }
 
   connect(name, mode = 'public') {
     return new Promise((resolve, reject) => {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       let path = location.pathname;
       if (!path.endsWith('/')) path = path.slice(0, path.lastIndexOf('/') + 1) || '/';
+      this._pending = [];
+      this._handlersReady = false;
+      if (this.ws) {
+        this.ws.onclose = null;
+        this.ws.close();
+        this.ws = null;
+      }
       this.ws = new WebSocket(`${proto}//${location.host}${path}`);
 
       this.ws.onopen = () => {
@@ -35,8 +62,7 @@ export class NetClient {
           this.myId = msg.id;
           resolve(msg);
         }
-        const fn = this.handlers.get(msg.type);
-        if (fn) fn(msg);
+        this._dispatch(msg);
       };
     });
   }
@@ -45,12 +71,13 @@ export class NetClient {
     if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(msg));
   }
 
-  sendState(pos, yaw, pitch, moving) {
+  sendState(pos, yaw, pitch, moving, crouching = false) {
     this.send({
       type: 'state',
       pos: [+pos.x.toFixed(3), +pos.y.toFixed(3), +pos.z.toFixed(3)],
       yaw: +yaw.toFixed(4), pitch: +pitch.toFixed(4),
       moving,
+      crouching: !!crouching,
     });
   }
 
@@ -68,5 +95,9 @@ export class NetClient {
 
   sendReload() {
     this.send({ type: 'reload' });
+  }
+
+  sendEmote(emoteId) {
+    this.send({ type: 'emote', emote: emoteId });
   }
 }

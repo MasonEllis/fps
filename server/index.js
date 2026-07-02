@@ -5,12 +5,15 @@ import { fileURLToPath } from 'url';
 import path from 'path';
 import {
   ARENA_SIZE, SPAWN_POINTS, POWERUP_SPOTS, GAME_CONFIG,
-  raycastWorld, rayCylinderIntersect, PLAYER_HEIGHT, PLAYER_RADIUS,
+  raycastWorld, rayCylinderIntersect, PLAYER_RADIUS, playerBodyHeight, playerEyeHeight,
 } from '../shared/map.js';
 import {
   WEAPON_DEFS, WEAPON_WALL_POINTS, WEAPON_PICKUP_RADIUS, getActiveWeapon, getActiveWeaponId,
   freshAmmo, initWeaponState, spreadDirection, computeHitDamage,
 } from '../shared/weapons.js';
+import {
+  getEmoteDef, EMOTE_DURATION_MS, EMOTE_COOLDOWN_MS,
+} from '../shared/emotes.js';
 import {
   spawnPracticeBots, removePracticeBots, hasPracticeBots,
   tickBots, tickBotRespawns,
@@ -20,6 +23,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
 
 const app = express();
+app.use((req, res, next) => {
+  if (req.path.endsWith('.js') || req.path.endsWith('.html')) {
+    res.set('Cache-Control', 'no-cache');
+  }
+  next();
+});
 app.use(express.static(path.join(__dirname, '../public')));
 app.use('/shared', express.static(path.join(__dirname, '../shared')));
 
@@ -105,6 +114,9 @@ function spawnPlayer(room, player) {
   player.deadUntil = 0;
   player.damageUntil = 0;
   player.speedUntil = 0;
+  player.emoteId = null;
+  player.emoteUntil = 0;
+  player.crouching = false;
   if (!player.isBot) initWeaponState(player);
   if (player.isBot && room.mode === 'practice') {
     player.lives = GAME_CONFIG.lives;
@@ -120,7 +132,8 @@ function spawnPlayer(room, player) {
     respawnMsg.mag = player.ammo.pistol.mag;
     respawnMsg.reserve = player.ammo.pistol.reserve;
   }
-  broadcast(room, respawnMsg);
+  send(player, respawnMsg);
+  broadcast(room, respawnMsg, player.id);
 }
 
 function handleJoin(room, ws, name) {
@@ -139,7 +152,10 @@ function handleJoin(room, ws, name) {
     deadUntil: 0, lastShotAt: 0,
     damageUntil: 0, speedUntil: 0,
     moving: false,
+    crouching: false,
     voiceTalking: false,
+    emoteId: null,
+    emoteUntil: 0,
   };
   initWeaponState(player);
   room.players.set(id, player);
@@ -150,6 +166,8 @@ function handleJoin(room, ws, name) {
     spawnPracticeBots(room, spawnPlayer);
   }
 
+  spawnPlayer(room, player);
+
   send(player, {
     type: 'welcome',
     id,
@@ -159,9 +177,9 @@ function handleJoin(room, ws, name) {
     players: [...room.players.values()].map(publicInfo),
     powerups: room.powerups.map((p) => ({ id: p.id, active: p.active })),
     weaponPads: room.weaponPads.map((w) => ({ id: w.id, weapon: w.weapon })),
+    spawn: { pos: [player.pos.x, player.pos.y, player.pos.z], yaw: player.yaw },
   });
   broadcast(room, { type: 'playerJoined', player: publicInfo(player) }, id);
-  spawnPlayer(room, player);
   console.log(`[${room.code}] ${player.name} (#${id}) joined – ${humanCount(room)} player(s)`);
 }
 
@@ -181,6 +199,17 @@ function handleVoiceTalking(room, player, msg) {
   broadcast(room, { type: 'voiceTalking', id: player.id, talking: player.voiceTalking });
 }
 
+function handleEmote(room, player, msg) {
+  if (!player.alive) return;
+  const emote = getEmoteDef(msg.emote);
+  if (!emote) return;
+  const t = now();
+  if (player.emoteUntil && t < player.emoteUntil - EMOTE_DURATION_MS + EMOTE_COOLDOWN_MS) return;
+  player.emoteId = emote.id;
+  player.emoteUntil = t + EMOTE_DURATION_MS;
+  broadcast(room, { type: 'emote', id: player.id, emote: emote.id, until: player.emoteUntil });
+}
+
 function raycastHit(room, shooter, ox, oy, oz, nx, ny, nz, maxRange) {
   const wallDist = raycastWorld(ox, oy, oz, nx, ny, nz, maxRange);
   let hitPlayer = null;
@@ -189,15 +218,16 @@ function raycastHit(room, shooter, ox, oy, oz, nx, ny, nz, maxRange) {
 
   for (const target of room.players.values()) {
     if (target.id === shooter.id || !target.alive) continue;
+    const bodyH = playerBodyHeight(target.crouching);
     const cyl = {
       x: target.pos.x, z: target.pos.z,
-      y: target.pos.y + PLAYER_HEIGHT / 2, h: PLAYER_HEIGHT, r: PLAYER_RADIUS,
+      y: target.pos.y + bodyH / 2, h: bodyH, r: PLAYER_RADIUS,
     };
     const td = rayCylinderIntersect(ox, oy, oz, nx, ny, nz, cyl);
     if (td !== null && td < hitDist) {
       hitDist = td;
       hitPlayer = target;
-      headshot = (oy + ny * td) > target.pos.y + PLAYER_HEIGHT - 0.35;
+      headshot = (oy + ny * td) > target.pos.y + bodyH - 0.35;
     }
   }
   return { hitPlayer, hitDist, headshot };
@@ -325,7 +355,9 @@ function handleShoot(room, shooter, msg) {
   const [dx, dy, dz] = msg.dir || [];
   if (![ox, oy, oz, dx, dy, dz].every(Number.isFinite)) return;
 
-  const ex = shooter.pos.x, ey = shooter.pos.y + 1.62, ez = shooter.pos.z;
+  const ex = shooter.pos.x;
+  const ey = shooter.pos.y + playerEyeHeight(shooter.crouching);
+  const ez = shooter.pos.z;
   if ((ox - ex) ** 2 + (oy - ey) ** 2 + (oz - ez) ** 2 > 4) return;
 
   const weaponId = getActiveWeaponId(shooter);
@@ -396,6 +428,7 @@ function handleState(room, player, msg) {
   player.yaw = Number(msg.yaw) || 0;
   player.pitch = Number(msg.pitch) || 0;
   player.moving = !!msg.moving;
+  player.crouching = !!msg.crouching;
 }
 
 function applyPowerup(room, player, pu) {
@@ -485,7 +518,7 @@ function gameTick(room) {
       p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)],
       yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3),
       hp: p.hp, lives: p.lives, k: p.kills, d: p.deaths,
-      alive: p.alive, elim: p.eliminated, mov: p.moving,
+      alive: p.alive, elim: p.eliminated, mov: p.moving, cch: !!p.crouching,
       spd: p.speedUntil > t, dmg: p.damageUntil > t,
       bot: !!p.isBot,
       slot: p.activeSlot || 'sidearm',
@@ -530,6 +563,9 @@ wss.on('connection', (ws) => {
         break;
       case 'voiceTalking':
         handleVoiceTalking(room, player, msg);
+        break;
+      case 'emote':
+        handleEmote(room, player, msg);
         break;
     }
   });

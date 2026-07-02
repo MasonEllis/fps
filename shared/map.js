@@ -6,6 +6,17 @@ export const WALL_HEIGHT = 6;
 export const PLAYER_RADIUS = 0.45;
 export const PLAYER_HEIGHT = 1.8;
 export const PLAYER_EYE = 1.62;
+export const PLAYER_CROUCH_HEIGHT = 1.15;
+export const PLAYER_CROUCH_EYE = 0.92;
+export const CROUCH_SPEED_MULT = 0.55;
+
+export function playerEyeHeight(crouching) {
+  return crouching ? PLAYER_CROUCH_EYE : PLAYER_EYE;
+}
+
+export function playerBodyHeight(crouching) {
+  return crouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
+}
 
 export const OBSTACLES = [
   // --- central raised platform with four ramps ---

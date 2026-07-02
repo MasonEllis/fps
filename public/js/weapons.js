@@ -230,7 +230,7 @@ export function createWeaponViewmodels(camera) {
   };
 }
 
-export function updateViewmodel(vm, dt, moving, sprinting, reloading, aiming = false) {
+export function updateViewmodel(vm, dt, moving, sprinting, reloading, aiming = false, crouchBlend = 0) {
   vm.recoil = Math.max(0, vm.recoil - dt * 6);
 
   const targetAds = aiming ? 1 : 0;
@@ -266,15 +266,16 @@ export function updateViewmodel(vm, dt, moving, sprinting, reloading, aiming = f
 
   const reloadDrop = vm.reloadAnim * 0.22;
   const recoilKick = vm.recoil * 0.09;
+  const crouchDrop = crouchBlend * 0.14;
 
   if (adsPos) {
     vm.group.position.x = THREE.MathUtils.lerp(vm.basePos.x, adsPos.x, ease) + bobX;
-    vm.group.position.y = THREE.MathUtils.lerp(vm.basePos.y, adsPos.y, ease) + bobY - reloadDrop;
+    vm.group.position.y = THREE.MathUtils.lerp(vm.basePos.y, adsPos.y, ease) + bobY - reloadDrop - crouchDrop;
     vm.group.position.z = THREE.MathUtils.lerp(vm.basePos.z, adsPos.z, ease) + recoilKick;
     vm.group.scale.setScalar(THREE.MathUtils.lerp(1, adsScale, ease));
   } else {
     vm.group.position.x = vm.basePos.x + bobX;
-    vm.group.position.y = vm.basePos.y + bobY - reloadDrop;
+    vm.group.position.y = vm.basePos.y + bobY - reloadDrop - crouchDrop;
     vm.group.position.z = vm.basePos.z + recoilKick;
     vm.group.scale.setScalar(1);
   }
