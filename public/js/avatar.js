@@ -100,28 +100,36 @@ export function createAvatar(name, colorHex) {
   rightArm.rotation.x = -1.25;
   rightArm.rotation.z = -0.15;
 
-  // --- rifle held in front ---
-  const gun = new THREE.Group();
-  const gunBody = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.75), gunMat);
-  gun.add(gunBody);
-  const gunBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.3, 8), gunMat);
-  gunBarrel.rotation.x = Math.PI / 2;
-  gunBarrel.position.set(0, 0.03, 0.5);
-  gun.add(gunBarrel);
-  const gunMag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.12), trimMat);
-  gunMag.position.set(0, -0.15, 0.06);
-  gun.add(gunMag);
-  const muzzleFlash = new THREE.Mesh(
-    new THREE.ConeGeometry(0.09, 0.3, 8),
-    new THREE.MeshBasicMaterial({ color: 0xffd54f, transparent: true, opacity: 0.95 })
-  );
-  muzzleFlash.rotation.x = Math.PI / 2;
-  muzzleFlash.position.set(0, 0.03, 0.75);
-  muzzleFlash.visible = false;
-  gun.add(muzzleFlash);
-  gun.position.set(0.14, 0.32, 0.42);
-  gun.rotation.x = 0.06;
-  torso.add(gun);
+  // --- weapons held in front ---
+  const guns = {};
+  function makeGun(name, bodySize, barrelLen, barrelR, offset) {
+    const gun = new THREE.Group();
+    const gunBody = new THREE.Mesh(new THREE.BoxGeometry(...bodySize), gunMat);
+    gun.add(gunBody);
+    const gunBarrel = new THREE.Mesh(new THREE.CylinderGeometry(barrelR, barrelR, barrelLen, 8), gunMat);
+    gunBarrel.rotation.x = Math.PI / 2;
+    gunBarrel.position.set(0, 0.03, barrelLen * 0.5 + 0.2);
+    gun.add(gunBarrel);
+    const muzzleFlash = new THREE.Mesh(
+      new THREE.ConeGeometry(barrelR * 3, barrelR * 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffd54f, transparent: true, opacity: 0.95 })
+    );
+    muzzleFlash.rotation.x = Math.PI / 2;
+    muzzleFlash.position.set(0, 0.03, barrelLen + 0.25);
+    muzzleFlash.visible = false;
+    gun.add(muzzleFlash);
+    gun.position.set(offset[0], offset[1], offset[2]);
+    gun.rotation.x = 0.06;
+    gun.visible = false;
+    torso.add(gun);
+    guns[name] = { gun, muzzleFlash };
+  }
+  makeGun('pistol', [0.06, 0.1, 0.22], 0.12, 0.018, [0.1, 0.28, 0.38]);
+  makeGun('ar', [0.09, 0.14, 0.75], 0.3, 0.028, [0.14, 0.32, 0.42]);
+  makeGun('sniper', [0.08, 0.12, 0.95], 0.5, 0.022, [0.16, 0.3, 0.48]);
+  makeGun('shotgun', [0.1, 0.14, 0.6], 0.35, 0.038, [0.15, 0.31, 0.44]);
+  makeGun('smg', [0.08, 0.12, 0.5], 0.2, 0.02, [0.12, 0.3, 0.4]);
+  guns.pistol.gun.visible = true;
 
   // --- legs ---
   const legGeo = new THREE.BoxGeometry(0.17, 0.62, 0.17);
@@ -171,9 +179,18 @@ export function createAvatar(name, colorHex) {
 
   return {
     root, torso, headPivot, leftLeg, rightLeg, leftArm, rightArm,
-    muzzleFlash, hpBar, hpBg, tag, aura,
+    guns, equipped: 'pistol', muzzleFlash: guns.pistol.muzzleFlash,
+    hpBar, hpBg, tag, aura,
     walkPhase: Math.random() * 10,
   };
+}
+
+export function setAvatarWeapon(av, weaponId) {
+  const id = weaponId || 'ar';
+  if (av.equipped === id) return;
+  for (const [k, g] of Object.entries(av.guns)) g.gun.visible = k === id;
+  av.equipped = id;
+  av.muzzleFlash = av.guns[id]?.muzzleFlash || av.muzzleFlash;
 }
 
 export function updateAvatar(av, dt, state, time) {

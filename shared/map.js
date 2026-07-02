@@ -82,12 +82,6 @@ export const POWERUP_SPOTS = [
 export const GAME_CONFIG = {
   maxHealth: 100,
   lives: 5,
-  fireIntervalMs: 140,
-  damagePerHit: 22,
-  headshotMultiplier: 2,
-  magSize: 30,
-  reserveAmmo: 90,
-  reloadMs: 1400,
   respawnMs: 3000,
   powerupRespawnMs: 15000,
   powerupDurationMs: 9000,

@@ -52,31 +52,39 @@ function distGain(dist) {
   return Math.max(0.03, Math.min(1, 12 / (dist + 4)));
 }
 
-export function playGunshot(dist = null) {
+const WEAPON_TONE = {
+  pistol: { crack: 4200, thump: 130, decay: 0.12 },
+  ar: { crack: 4500, thump: 140, decay: 0.12 },
+  sniper: { crack: 2800, thump: 90, decay: 0.22 },
+  shotgun: { crack: 2200, thump: 70, decay: 0.18 },
+  smg: { crack: 5200, thump: 160, decay: 0.08 },
+};
+
+export function playGunshot(dist = null, weaponId = 'ar') {
   const c = ensureCtx();
   const t = c.currentTime;
   const vol = distGain(dist);
+  const tone = WEAPON_TONE[weaponId] || WEAPON_TONE.ar;
+  const crackHz = dist ? tone.crack * 0.4 : tone.crack;
 
-  // crack: filtered noise burst
   const noise = c.createBufferSource();
-  noise.buffer = noiseBuffer(0.18);
+  noise.buffer = noiseBuffer(tone.decay + 0.06);
   const lp = c.createBiquadFilter();
   lp.type = 'lowpass';
-  lp.frequency.setValueAtTime(dist ? 1800 : 4500, t);
-  lp.frequency.exponentialRampToValueAtTime(300, t + 0.15);
-  const ng = envGain(t, 0.002, 0.14, 0.9 * vol);
+  lp.frequency.setValueAtTime(crackHz, t);
+  lp.frequency.exponentialRampToValueAtTime(300, t + tone.decay);
+  const ng = envGain(t, 0.002, tone.decay, 0.9 * vol);
   noise.connect(lp).connect(ng).connect(master);
   noise.start(t);
 
-  // low thump
   const osc = c.createOscillator();
   osc.type = 'triangle';
-  osc.frequency.setValueAtTime(140, t);
-  osc.frequency.exponentialRampToValueAtTime(45, t + 0.12);
-  const og = envGain(t, 0.001, 0.12, 0.7 * vol);
+  osc.frequency.setValueAtTime(tone.thump, t);
+  osc.frequency.exponentialRampToValueAtTime(tone.thump * 0.35, t + tone.decay);
+  const og = envGain(t, 0.001, tone.decay, 0.7 * vol);
   osc.connect(og).connect(master);
   osc.start(t);
-  osc.stop(t + 0.2);
+  osc.stop(t + tone.decay + 0.08);
 }
 
 export function playHitmarker(headshot = false) {
@@ -147,6 +155,7 @@ export function playPickup(type = 'health') {
     ammo: [392, 392, 523],
     speed: [659, 784, 1047],
     damage: [440, 554, 659, 880],
+    weapon: [330, 440, 554, 659],
   }[type] || [523, 659];
   seq.forEach((f, i) => {
     const osc = c.createOscillator();

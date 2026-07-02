@@ -10,6 +10,7 @@ export class HUD {
       hud: $('hud'), menu: $('menu'), menuStatus: $('menuStatus'),
       healthFill: $('healthFill'), healthNum: $('healthNum'),
       livesRow: $('livesRow'),
+      weaponName: $('weaponName'), weaponSlot: $('weaponSlot'),
       ammoMag: $('ammoMag'), ammoReserve: $('ammoReserve'), reloadHint: $('reloadHint'),
       boosts: $('boosts'), killfeed: $('killfeed'),
       hitmarker: $('hitmarker'), damageVignette: $('damageVignette'),
@@ -47,6 +48,16 @@ export class HUD {
       html += `<div class="life-pip${i < lives ? '' : ' lost'}"></div>`;
     }
     this.el.livesRow.innerHTML = html;
+  }
+
+  setWeapon(name, slot, primaryWeapon) {
+    if (this.el.weaponName) this.el.weaponName.textContent = name;
+    if (this.el.weaponSlot) {
+      const hint = slot === 'sidearm'
+        ? 'SIDEARM'
+        : (primaryWeapon ? 'PRIMARY' : 'NO PRIMARY');
+      this.el.weaponSlot.textContent = hint;
+    }
   }
 
   setAmmo(mag, reserve) {

@@ -61,4 +61,12 @@ export class NetClient {
       dir: [dir.x, dir.y, dir.z],
     });
   }
+
+  sendWeaponSwitch(slot) {
+    this.send({ type: 'weaponSwitch', slot });
+  }
+
+  sendReload() {
+    this.send({ type: 'reload' });
+  }
 }

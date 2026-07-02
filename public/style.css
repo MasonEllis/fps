@@ -278,6 +278,17 @@ kbd {
   text-align: right;
 }
 
+#weaponBox {
+  background: var(--panel);
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  margin-bottom: 8px;
+  display: inline-block;
+}
+#weaponName { font-size: 14px; font-weight: 800; letter-spacing: 1.5px; color: #e8edf3; }
+#weaponSlot { font-size: 11px; color: #6b7a8f; font-weight: 600; letter-spacing: 1px; margin-top: 2px; }
+
 #ammoBox {
   background: var(--panel);
   padding: 10px 20px;

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PLAYER_EYE, raycastWorld } from '../shared/map.js';
-import { buildWorld, buildPowerups, animatePowerups, setPowerupActive } from './world.js';
-import { createAvatar, updateAvatar, flashMuzzle } from './avatar.js';
+import { getWeaponDef, spreadDirection } from '../shared/weapons.js';
+import { buildWorld, buildPowerups, buildWeaponPads, animatePowerups, animateWeaponPads, setPowerupActive } from './world.js';
+import { createAvatar, updateAvatar, setAvatarWeapon, flashMuzzle } from './avatar.js';
 import { FirstPersonControls } from './controls.js';
-import { createViewmodel, updateViewmodel, triggerViewmodelShot, EffectsPool } from './weapons.js';
+import { createWeaponViewmodels, updateViewmodel, triggerViewmodelShot, EffectsPool } from './weapons.js';
 import { NetClient } from './net.js';
 import { HUD } from './hud.js';
 import * as sfx from './audio.js';
@@ -42,8 +43,9 @@ window.addEventListener('resize', () => {
 
 buildWorld(scene);
 const powerupItems = buildPowerups(scene);
+const weaponPads = buildWeaponPads(scene);
 const effects = new EffectsPool(scene);
-const viewmodel = createViewmodel(camera);
+const viewmodels = createWeaponViewmodels(camera);
 
 // ---------- game state ----------
 
@@ -52,6 +54,7 @@ const voice = new VoiceChat();
 let hud = null;
 let controls = null;
 let config = null;
+let weapons = null;
 let joined = false;
 
 const remotes = new Map(); // id -> { info, avatar, target }
@@ -60,10 +63,46 @@ const roster = new Map();  // id -> latest public info (all players incl. me)
 const me = {
   hp: 100, lives: 5, kills: 0, deaths: 0,
   alive: true, eliminated: false,
-  mag: 30, reserve: 90, reloading: false, reloadEndsAt: 0,
+  activeSlot: 'sidearm',
+  primaryWeapon: null,
+  equippedWeapon: 'pistol',
+  ammo: { pistol: { mag: 12, reserve: 48 } },
+  reloading: false, reloadEndsAt: 0,
   lastShotAt: 0, mouseDown: false,
   spd: false, dmg: false,
 };
+
+function activeWeaponId() {
+  if (me.activeSlot === 'primary' && me.primaryWeapon) return me.primaryWeapon;
+  return 'pistol';
+}
+
+function activeWeapon() {
+  return getWeaponDef(activeWeaponId());
+}
+
+function currentAmmo() {
+  return me.ammo[activeWeaponId()] || { mag: 0, reserve: 0 };
+}
+
+function syncWeaponHud() {
+  const w = activeWeapon();
+  const ammo = currentAmmo();
+  hud.setWeapon(w.label, me.activeSlot, me.primaryWeapon);
+  hud.setAmmo(ammo.mag, ammo.reserve);
+  viewmodels.setActive(me.equippedWeapon);
+}
+
+function switchWeaponSlot(slot) {
+  if (slot === 'primary' && !me.primaryWeapon) return;
+  if (me.activeSlot === slot) return;
+  me.activeSlot = slot;
+  me.equippedWeapon = activeWeaponId();
+  me.reloading = false;
+  hud.setReloading(false);
+  syncWeaponHud();
+  net.sendWeaponSwitch(slot);
+}
 
 // ---------- remote player management ----------
 
@@ -119,52 +158,64 @@ const _hit = new THREE.Vector3();
 
 function tryShoot() {
   const t = Date.now();
+  const weapon = activeWeapon();
+  const ammo = currentAmmo();
   if (!me.alive || me.reloading) return;
-  if (t - me.lastShotAt < config.fireIntervalMs) return;
-  if (me.mag <= 0) {
+  if (t - me.lastShotAt < weapon.fireIntervalMs) return;
+  if (ammo.mag <= 0) {
     sfx.playEmptyClick();
     me.lastShotAt = t + 100;
     startReload();
     return;
   }
   me.lastShotAt = t;
-  me.mag--;
-  hud.setAmmo(me.mag, me.reserve);
+  ammo.mag--;
+  hud.setAmmo(ammo.mag, ammo.reserve);
 
   camera.getWorldDirection(_dir);
   _origin.copy(camera.position);
   net.sendShoot(_origin, _dir);
 
-  // local visuals: tracer to first world hit
-  const dist = raycastWorld(_origin.x, _origin.y, _origin.z, _dir.x, _dir.y, _dir.z, 200);
-  _hit.copy(_origin).addScaledVector(_dir, dist);
+  const bdx = _dir.x, bdy = _dir.y, bdz = _dir.z;
+  let bestDist = weapon.range;
+  for (let p = 0; p < (weapon.pellets || 1); p++) {
+    const [nx, ny, nz] = spreadDirection(bdx, bdy, bdz, weapon.spread);
+    const dist = raycastWorld(_origin.x, _origin.y, _origin.z, nx, ny, nz, weapon.range);
+    if (dist < bestDist) bestDist = dist;
+  }
+  _hit.copy(_origin).addScaledVector(_dir, bestDist);
   const tracerFrom = _origin.clone().addScaledVector(_dir, 1.2);
   tracerFrom.y -= 0.12;
   effects.spawnTracer(tracerFrom, _hit.clone());
-  if (dist < 200) effects.spawnSparks(_hit.clone(), 0xffc107, 8);
+  if (bestDist < weapon.range) effects.spawnSparks(_hit.clone(), 0xffc107, weapon.pellets > 1 ? 12 : 8);
 
-  triggerViewmodelShot(viewmodel);
-  sfx.playGunshot();
+  triggerViewmodelShot(viewmodels.activeModel);
+  sfx.playGunshot(0, weapon.id);
 
-  if (me.mag === 0) startReload();
+  if (ammo.mag === 0) startReload();
 }
 
 function startReload() {
-  if (me.reloading || me.mag >= config.magSize || me.reserve <= 0) return;
+  const weapon = activeWeapon();
+  const ammo = currentAmmo();
+  if (me.reloading || ammo.mag >= weapon.magSize || ammo.reserve <= 0) return;
+  net.sendReload();
+}
+
+function onReloadStart(endsAt) {
   me.reloading = true;
-  me.reloadEndsAt = Date.now() + config.reloadMs;
+  me.reloadEndsAt = endsAt;
   hud.setReloading(true);
   sfx.playReload();
 }
 
-function finishReload() {
-  const need = config.magSize - me.mag;
-  const take = Math.min(need, me.reserve);
-  me.mag += take;
-  me.reserve -= take;
+function onReloadDone(wId, mag, reserve) {
+  if (!me.ammo[wId]) me.ammo[wId] = { mag: 0, reserve: 0 };
+  me.ammo[wId].mag = mag;
+  me.ammo[wId].reserve = reserve;
   me.reloading = false;
   hud.setReloading(false);
-  hud.setAmmo(me.mag, me.reserve);
+  if (wId === activeWeaponId()) hud.setAmmo(mag, reserve);
 }
 
 // ---------- network handlers ----------
@@ -216,6 +267,8 @@ function setupNetHandlers() {
       r.target.moving = s.mov;
       r.target.spd = s.spd;
       r.target.dmg = s.dmg;
+      r.target.equipped = s.eq || 'ar';
+      setAvatarWeapon(r.avatar, s.eq || 'ar');
       r.avatar.root.visible = s.alive;
     }
     if (!document.getElementById('scoreboard').classList.contains('hidden')) {
@@ -231,7 +284,7 @@ function setupNetHandlers() {
       effects.spawnSparks(to, msg.surface === 'player' ? 0xff1744 : 0xffc107, 8);
     }
     const dist = camera.position.distanceTo(from);
-    sfx.playGunshot(dist);
+    sfx.playGunshot(dist, msg.weapon || 'ar');
     const r = remotes.get(msg.id);
     if (r) flashMuzzle(r.avatar);
   });
@@ -277,12 +330,14 @@ function setupNetHandlers() {
     if (msg.id === net.myId) {
       me.alive = true;
       me.hp = msg.hp;
-      me.mag = config.magSize;
-      me.reserve = config.reserveAmmo;
+      me.activeSlot = 'sidearm';
+      me.primaryWeapon = null;
+      me.equippedWeapon = 'pistol';
+      me.ammo = { pistol: { mag: msg.mag, reserve: msg.reserve } };
       me.reloading = false;
       hud.hideDeath();
       hud.setHealth(me.hp);
-      hud.setAmmo(me.mag, me.reserve);
+      syncWeaponHud();
       hud.setReloading(false);
       controls.setSpawn(msg.pos[0], msg.pos[1], msg.pos[2], msg.yaw);
       controls.enabled = true;
@@ -314,9 +369,40 @@ function setupNetHandlers() {
   });
 
   net.on('ammoPickup', (msg) => {
-    me.reserve += msg.amount;
-    hud.setAmmo(me.mag, me.reserve);
+    const wId = msg.weapon || activeWeaponId();
+    if (!me.ammo[wId]) me.ammo[wId] = { mag: 0, reserve: 0 };
+    me.ammo[wId].reserve = msg.reserve;
+    if (wId === activeWeaponId()) hud.setAmmo(me.ammo[wId].mag, me.ammo[wId].reserve);
   });
+
+  net.on('weaponPickup', (msg) => {
+    me.primaryWeapon = msg.weapon;
+    me.activeSlot = 'primary';
+    me.equippedWeapon = msg.weapon;
+    me.ammo[msg.weapon] = { mag: msg.mag, reserve: msg.reserve };
+    me.reloading = false;
+    hud.setReloading(false);
+    syncWeaponHud();
+    sfx.playPickup('weapon');
+    hud.banner(msg.label, 1800);
+  });
+
+  net.on('weaponEquipped', (msg) => {
+    me.activeSlot = msg.slot;
+    me.equippedWeapon = msg.weapon;
+    syncWeaponHud();
+  });
+
+  net.on('ammoSync', (msg) => {
+    if (!me.ammo[msg.weapon]) me.ammo[msg.weapon] = { mag: 0, reserve: 0 };
+    me.ammo[msg.weapon].mag = msg.mag;
+    me.ammo[msg.weapon].reserve = msg.reserve;
+    if (msg.weapon === activeWeaponId()) hud.setAmmo(msg.mag, msg.reserve);
+  });
+
+  net.on('reloadStart', (msg) => onReloadStart(msg.endsAt));
+  net.on('reloadDone', (msg) => onReloadDone(msg.weapon, msg.mag, msg.reserve));
+  net.on('autoReload', () => startReload());
 
   net.on('disconnect', () => {
     if (!joined) return;
@@ -417,6 +503,7 @@ async function startGame(mode) {
     const welcome = await net.connect(name, mode);
     gameMode = welcome.mode || mode;
     config = welcome.config;
+    weapons = welcome.weapons;
     hud = new HUD(config);
     controls = new FirstPersonControls(camera, canvas, config);
     setupNetHandlers();
@@ -433,10 +520,8 @@ async function startGame(mode) {
       setPowerupActive(powerupItems, pu.id, pu.active);
     }
 
-    me.mag = config.magSize;
-    me.reserve = config.reserveAmmo;
     me.lives = config.lives;
-    hud.setAmmo(me.mag, me.reserve);
+    syncWeaponHud();
     hud.setLives(me.lives);
     hud.setHealth(config.maxHealth);
     hud.showGame();
@@ -485,6 +570,13 @@ canvas.addEventListener('mousedown', (e) => {
 });
 document.addEventListener('mouseup', (e) => { if (e.button === 0) me.mouseDown = false; });
 
+document.addEventListener('wheel', (e) => {
+  if (!joined || !controls?.isLocked || !me.alive) return;
+  e.preventDefault();
+  if (e.deltaY > 0) switchWeaponSlot('sidearm');
+  else if (e.deltaY < 0 && me.primaryWeapon) switchWeaponSlot('primary');
+}, { passive: false });
+
 document.addEventListener('keydown', (e) => {
   if (!joined) return;
   if (e.code === 'KeyR') startReload();
@@ -523,14 +615,14 @@ function animate() {
   const time = clock.elapsedTime;
 
   animatePowerups(powerupItems, time);
+  animateWeaponPads(weaponPads, time);
   effects.update(dt);
 
   if (joined) {
     controls.update(dt);
-    updateViewmodel(viewmodel, dt, controls.moving, controls.sprinting, me.reloading);
+    updateViewmodel(viewmodels.activeModel, dt, controls.moving, controls.sprinting, me.reloading);
 
     if (me.mouseDown && controls.isLocked) tryShoot();
-    if (me.reloading && Date.now() >= me.reloadEndsAt) finishReload();
 
     // footsteps
     if (controls.moving && controls.onGround && me.alive) {

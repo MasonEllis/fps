@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { ARENA_SIZE, WALL_HEIGHT, OBSTACLES, POWERUP_SPOTS } from '../shared/map.js';
+import { WEAPON_WALL_POINTS, WEAPON_STYLE } from '../shared/weapons.js';
+
+const WALL_YAW = { north: Math.PI, south: 0, east: Math.PI / 2, west: -Math.PI / 2 };
 
 // ---------- procedural canvas textures ----------
 
@@ -200,6 +203,28 @@ export function buildWorld(scene) {
     scene.add(m);
   }
 
+  // weapon bay markers on outer wall centers (color matches pad weapons)
+  const weaponBayMarkers = [
+    { x: 0, z: half - 0.48, w: 5.5, d: 0.2, color: WEAPON_STYLE.ar.color, emissive: WEAPON_STYLE.ar.emissive },
+    { x: 0, z: -half + 0.48, w: 5.5, d: 0.2, color: WEAPON_STYLE.sniper.color, emissive: WEAPON_STYLE.sniper.emissive },
+    { x: half - 0.48, z: 0, w: 0.2, d: 5.5, color: WEAPON_STYLE.shotgun.color, emissive: WEAPON_STYLE.shotgun.emissive },
+    { x: -half + 0.48, z: 0, w: 0.2, d: 5.5, color: WEAPON_STYLE.smg.color, emissive: WEAPON_STYLE.smg.emissive },
+  ];
+  for (const bay of weaponBayMarkers) {
+    const marker = new THREE.Mesh(
+      new THREE.BoxGeometry(bay.w, 4.8, bay.d),
+      new THREE.MeshStandardMaterial({
+        color: bay.color, emissive: bay.emissive, emissiveIntensity: 1.1,
+        roughness: 0.35, metalness: 0.4,
+      })
+    );
+    marker.position.set(bay.x, 2.6, bay.z);
+    scene.add(marker);
+    const bayLight = new THREE.PointLight(bay.color, 30, 22, 1.5);
+    bayLight.position.set(bay.x, 3.5, bay.z);
+    scene.add(bayLight);
+  }
+
   // obstacle materials by kind
   const crateMat = new THREE.MeshStandardMaterial({ map: crateTexture(), roughness: 0.9 });
   const concMat = new THREE.MeshStandardMaterial({ map: concreteTexture(), roughness: 0.85, metalness: 0.1 });
@@ -332,4 +357,170 @@ export function setPowerupActive(items, id, active) {
   if (!item) return;
   item.active = active;
   item.group.visible = active;
+}
+
+// ---------- weapon wall pad visuals ----------
+
+function weaponSignTexture(title, subtitle, accentHex) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'rgba(8, 12, 18, 0.82)';
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, 496, 240);
+  ctx.font = 'bold 44px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = accentHex;
+  ctx.fillText(title, 256, 90);
+  ctx.font = '600 30px "Segoe UI", sans-serif';
+  ctx.fillStyle = '#e8edf3';
+  ctx.fillText(subtitle, 256, 145);
+  ctx.font = 'bold 26px "Segoe UI", sans-serif';
+  ctx.fillStyle = '#8fd694';
+  ctx.fillText('WALK ONTO PAD TO EQUIP', 256, 205);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function buildWeaponSilhouette(weaponId, color, emissive) {
+  const gun = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color, emissive, emissiveIntensity: 0.6, roughness: 0.35, metalness: 0.65,
+  });
+  const s = 1.8;
+  if (weaponId === 'ar') {
+    gun.add(new THREE.Mesh(new THREE.BoxGeometry(0.09 * s, 0.16 * s, 0.65 * s), mat));
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.026 * s, 0.026 * s, 0.38 * s, 10), mat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.05 * s, -0.5 * s);
+    gun.add(barrel);
+  } else if (weaponId === 'sniper') {
+    gun.add(new THREE.Mesh(new THREE.BoxGeometry(0.08 * s, 0.14 * s, 0.95 * s), mat));
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022 * s, 0.028 * s, 0.6 * s, 10), mat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.04 * s, -0.68 * s);
+    gun.add(barrel);
+    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.035 * s, 0.035 * s, 0.24 * s, 10), mat);
+    scope.rotation.x = Math.PI / 2;
+    scope.position.set(0, 0.14 * s, -0.2 * s);
+    gun.add(scope);
+  } else if (weaponId === 'shotgun') {
+    gun.add(new THREE.Mesh(new THREE.BoxGeometry(0.1 * s, 0.15 * s, 0.55 * s), mat));
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.038 * s, 0.042 * s, 0.45 * s, 10), mat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.05 * s, -0.45 * s);
+    gun.add(barrel);
+  } else {
+    gun.add(new THREE.Mesh(new THREE.BoxGeometry(0.08 * s, 0.14 * s, 0.48 * s), mat));
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.02 * s, 0.02 * s, 0.24 * s, 8), mat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.04 * s, -0.34 * s);
+    gun.add(barrel);
+  }
+  gun.rotation.x = -0.25;
+  return gun;
+}
+
+export function buildWeaponPads(scene) {
+  const items = new Map();
+  for (const spot of WEAPON_WALL_POINTS) {
+    const style = WEAPON_STYLE[spot.weapon];
+    const accent = '#' + style.color.toString(16).padStart(6, '0');
+    const group = new THREE.Group();
+    group.rotation.y = WALL_YAW[spot.wall] || 0;
+
+    // ground target ring
+    const floorRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.0, 2.65, 48),
+      new THREE.MeshBasicMaterial({ color: style.color, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+    );
+    floorRing.rotation.x = -Math.PI / 2;
+    floorRing.position.y = 0.03;
+    group.add(floorRing);
+
+    const floorFill = new THREE.Mesh(
+      new THREE.CircleGeometry(2.0, 48),
+      new THREE.MeshStandardMaterial({
+        color: 0x141820, emissive: style.emissive, emissiveIntensity: 0.45,
+        transparent: true, opacity: 0.7, roughness: 0.5,
+      })
+    );
+    floorFill.rotation.x = -Math.PI / 2;
+    floorFill.position.y = 0.02;
+    group.add(floorFill);
+
+    // pedestal
+    const pedestal = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.55, 0.75, 1.1, 16),
+      new THREE.MeshStandardMaterial({ color: 0x252b34, emissive: style.emissive, emissiveIntensity: 0.2, roughness: 0.55 })
+    );
+    pedestal.position.y = 0.55;
+    pedestal.castShadow = true;
+    group.add(pedestal);
+
+    // weapon display
+    const weaponMesh = buildWeaponSilhouette(spot.weapon, style.color, style.emissive);
+    weaponMesh.position.set(0, 1.55, 0.35);
+    group.add(weaponMesh);
+
+    // vertical beacon beam
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.55, 7.5, 16, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: style.color, transparent: true, opacity: 0.22,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+      })
+    );
+    beam.position.y = 4.2;
+    group.add(beam);
+
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(1.1, 0.07, 10, 40),
+      new THREE.MeshBasicMaterial({ color: style.color, transparent: true, opacity: 0.85 })
+    );
+    halo.rotation.x = Math.PI / 2;
+    halo.position.y = 0.12;
+    group.add(halo);
+
+    const sign = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: weaponSignTexture(style.short, style.label, accent),
+        transparent: true, depthTest: false,
+      })
+    );
+    sign.scale.set(5.5, 2.75, 1);
+    sign.position.set(0, 4.6, 0.8);
+    group.add(sign);
+
+    const light = new THREE.PointLight(style.color, 45, 18, 1.6);
+    light.position.set(0, 2.5, 0.6);
+    group.add(light);
+
+    group.position.set(spot.x, 0, spot.z);
+    scene.add(group);
+    items.set(spot.id, {
+      group, weaponMesh, beam, halo, sign, light, floorRing,
+      weapon: spot.weapon, label: style.label,
+    });
+  }
+  return items;
+}
+
+export function animateWeaponPads(items, time) {
+  for (const item of items.values()) {
+    const pulse = 0.5 + Math.sin(time * 3) * 0.5;
+    item.weaponMesh.position.y = 1.55 + Math.sin(time * 2.2) * 0.12;
+    item.weaponMesh.rotation.y = Math.sin(time * 1.1) * 0.15;
+    item.beam.material.opacity = 0.14 + pulse * 0.18;
+    item.beam.rotation.y = time * 0.4;
+    item.halo.rotation.z = time * 1.4;
+    item.halo.scale.setScalar(1 + pulse * 0.08);
+    item.sign.position.y = 4.6 + Math.sin(time * 1.8) * 0.1;
+    item.light.intensity = 35 + pulse * 25;
+    item.floorRing.material.opacity = 0.4 + pulse * 0.35;
+  }
 }

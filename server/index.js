@@ -8,6 +8,10 @@ import {
   raycastWorld, rayCylinderIntersect, PLAYER_HEIGHT, PLAYER_RADIUS,
 } from '../shared/map.js';
 import {
+  WEAPON_DEFS, WEAPON_WALL_POINTS, WEAPON_PICKUP_RADIUS, getActiveWeapon, getActiveWeaponId,
+  freshAmmo, initWeaponState, spreadDirection,
+} from '../shared/weapons.js';
+import {
   spawnPracticeBots, removePracticeBots, hasPracticeBots,
   tickBots, tickBotRespawns,
 } from './bots.js';
@@ -39,6 +43,7 @@ function createRoom(code, mode = 'public') {
     mode,
     players: new Map(),
     powerups: POWERUP_SPOTS.map((s) => ({ ...s, active: true, respawnAt: 0 })),
+    weaponPads: WEAPON_WALL_POINTS.map((s) => ({ ...s })),
     nextId: 1,
   };
   rooms.set(code, room);
@@ -100,14 +105,22 @@ function spawnPlayer(room, player) {
   player.deadUntil = 0;
   player.damageUntil = 0;
   player.speedUntil = 0;
+  if (!player.isBot) initWeaponState(player);
   if (player.isBot && room.mode === 'practice') {
     player.lives = GAME_CONFIG.lives;
     player.eliminated = false;
   }
-  broadcast(room, {
+  const respawnMsg = {
     type: 'respawn', id: player.id,
     pos: [sp.x, sp.y, sp.z], yaw: sp.yaw, hp: player.hp, lives: player.lives,
-  });
+  };
+  if (!player.isBot) {
+    respawnMsg.weapon = 'pistol';
+    respawnMsg.slot = 'sidearm';
+    respawnMsg.mag = player.ammo.pistol.mag;
+    respawnMsg.reserve = player.ammo.pistol.reserve;
+  }
+  broadcast(room, respawnMsg);
 }
 
 function handleJoin(room, ws, name) {
@@ -128,6 +141,7 @@ function handleJoin(room, ws, name) {
     moving: false,
     voiceTalking: false,
   };
+  initWeaponState(player);
   room.players.set(id, player);
   ws._playerId = id;
   ws._room = room;
@@ -141,8 +155,10 @@ function handleJoin(room, ws, name) {
     id,
     mode: room.mode,
     config: GAME_CONFIG,
+    weapons: WEAPON_DEFS,
     players: [...room.players.values()].map(publicInfo),
     powerups: room.powerups.map((p) => ({ id: p.id, active: p.active })),
+    weaponPads: room.weaponPads.map((w) => ({ id: w.id, weapon: w.weapon })),
   });
   broadcast(room, { type: 'playerJoined', player: publicInfo(player) }, id);
   spawnPlayer(room, player);
@@ -165,23 +181,8 @@ function handleVoiceTalking(room, player, msg) {
   broadcast(room, { type: 'voiceTalking', id: player.id, talking: player.voiceTalking });
 }
 
-function fireShot(room, shooter, origin, dir) {
-  const t = now();
-  if (!shooter.alive) return false;
-  if (t - shooter.lastShotAt < GAME_CONFIG.fireIntervalMs * 0.85) return false;
-  shooter.lastShotAt = t;
-
-  const [ox, oy, oz] = origin;
-  const [dx, dy, dz] = dir;
-  if (![ox, oy, oz, dx, dy, dz].every(Number.isFinite)) return false;
-
-  const len = Math.hypot(dx, dy, dz);
-  if (len < 1e-6) return false;
-  const nx = dx / len, ny = dy / len, nz = dz / len;
-
-  const MAX_RANGE = 200;
-  const wallDist = raycastWorld(ox, oy, oz, nx, ny, nz, MAX_RANGE);
-
+function raycastHit(room, shooter, ox, oy, oz, nx, ny, nz, maxRange) {
+  const wallDist = raycastWorld(ox, oy, oz, nx, ny, nz, maxRange);
   let hitPlayer = null;
   let hitDist = wallDist;
   let headshot = false;
@@ -199,25 +200,18 @@ function fireShot(room, shooter, origin, dir) {
       headshot = (oy + ny * td) > target.pos.y + PLAYER_HEIGHT - 0.35;
     }
   }
+  return { hitPlayer, hitDist, headshot };
+}
 
-  const hitPoint = [ox + nx * hitDist, oy + ny * hitDist, oz + nz * hitDist];
-
-  broadcast(room, {
-    type: 'shot', id: shooter.id, origin: [ox, oy, oz], hit: hitPoint,
-    surface: hitPlayer ? 'player' : (hitDist < MAX_RANGE ? 'world' : 'none'),
-  }, shooter.id);
-
-  if (!hitPlayer) return true;
-
-  let dmg = GAME_CONFIG.damagePerHit;
-  if (headshot) dmg *= GAME_CONFIG.headshotMultiplier;
-  if (t < shooter.damageUntil) dmg *= GAME_CONFIG.damageBoostMultiplier;
+function applyDamage(room, shooter, hitPlayer, dmg, headshot, t) {
   hitPlayer.hp = Math.max(0, hitPlayer.hp - dmg);
-
   if (!shooter.isBot) {
     send(shooter, { type: 'hitConfirm', targetId: hitPlayer.id, damage: dmg, headshot, kill: hitPlayer.hp <= 0 });
   }
-  send(hitPlayer, { type: 'damaged', by: shooter.id, damage: dmg, hp: hitPlayer.hp, dir: [nx, nz] });
+  const nx = hitPlayer.pos.x - shooter.pos.x;
+  const nz = hitPlayer.pos.z - shooter.pos.z;
+  const len = Math.hypot(nx, nz) || 1;
+  send(hitPlayer, { type: 'damaged', by: shooter.id, damage: dmg, hp: hitPlayer.hp, dir: [nx / len, nz / len] });
 
   if (hitPlayer.hp <= 0) {
     hitPlayer.alive = false;
@@ -235,6 +229,80 @@ function fireShot(room, shooter, origin, dir) {
       killerKills: shooter.kills,
     });
   }
+}
+
+function fireShot(room, shooter, origin, dir, weaponId = null) {
+  const t = now();
+  if (!shooter.alive) return false;
+
+  const weapon = weaponId
+    ? WEAPON_DEFS[weaponId]
+    : (shooter.isBot ? WEAPON_DEFS.ar : getActiveWeapon(shooter));
+  if (!weapon) return false;
+
+  if (t - shooter.lastShotAt < weapon.fireIntervalMs * 0.85) return false;
+
+  const wId = weapon.id;
+  const ammo = shooter.ammo?.[wId];
+  if (!shooter.isBot) {
+    if (!ammo || ammo.mag <= 0) return false;
+    ammo.mag--;
+    send(shooter, { type: 'ammoSync', weapon: wId, mag: ammo.mag, reserve: ammo.reserve });
+  }
+
+  shooter.lastShotAt = t;
+
+  const [ox, oy, oz] = origin;
+  const [dx, dy, dz] = dir;
+  if (![ox, oy, oz, dx, dy, dz].every(Number.isFinite)) return false;
+
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-6) return false;
+  const bdx = dx / len, bdy = dy / len, bdz = dz / len;
+
+  const pellets = weapon.pellets || 1;
+  let bestHit = null;
+  let bestDist = weapon.range;
+  let bestHeadshot = false;
+  let bestNx = bdx, bestNy = bdy, bestNz = bdz;
+
+  for (let p = 0; p < pellets; p++) {
+    const [nx, ny, nz] = spreadDirection(bdx, bdy, bdz, weapon.spread);
+    const { hitPlayer, hitDist, headshot } = raycastHit(room, shooter, ox, oy, oz, nx, ny, nz, weapon.range);
+    if (hitPlayer && hitDist < bestDist) {
+      bestHit = hitPlayer;
+      bestDist = hitDist;
+      bestHeadshot = headshot;
+      bestNx = nx; bestNy = ny; bestNz = nz;
+    } else if (!bestHit && hitDist < bestDist) {
+      bestDist = hitDist;
+      bestNx = nx; bestNy = ny; bestNz = nz;
+    }
+  }
+
+  const hitPoint = [ox + bestNx * bestDist, oy + bestNy * bestDist, oz + bestNz * bestDist];
+
+  broadcast(room, {
+    type: 'shot', id: shooter.id, weapon: wId,
+    origin: [ox, oy, oz], hit: hitPoint,
+    surface: bestHit ? 'player' : (bestDist < weapon.range ? 'world' : 'none'),
+  }, shooter.id);
+
+  if (!bestHit) {
+    if (!shooter.isBot && ammo && ammo.mag === 0) {
+      send(shooter, { type: 'autoReload' });
+    }
+    return true;
+  }
+
+  let dmg = weapon.damagePerHit;
+  if (bestHeadshot) dmg *= weapon.headshotMultiplier;
+  if (t < shooter.damageUntil) dmg *= GAME_CONFIG.damageBoostMultiplier;
+  applyDamage(room, shooter, bestHit, dmg, bestHeadshot, t);
+
+  if (!shooter.isBot && ammo && ammo.mag === 0) {
+    send(shooter, { type: 'autoReload' });
+  }
   return true;
 }
 
@@ -246,7 +314,61 @@ function handleShoot(room, shooter, msg) {
   const ex = shooter.pos.x, ey = shooter.pos.y + 1.62, ez = shooter.pos.z;
   if ((ox - ex) ** 2 + (oy - ey) ** 2 + (oz - ez) ** 2 > 4) return;
 
-  fireShot(room, shooter, [ox, oy, oz], [dx, dy, dz]);
+  const weaponId = getActiveWeaponId(shooter);
+  fireShot(room, shooter, [ox, oy, oz], [dx, dy, dz], weaponId);
+}
+
+function handleWeaponSwitch(room, player, msg) {
+  if (!player.alive) return;
+  const slot = msg.slot;
+  if (slot === 'sidearm') {
+    player.activeSlot = 'sidearm';
+    send(player, { type: 'weaponEquipped', slot: 'sidearm', weapon: 'pistol' });
+    return;
+  }
+  if (slot === 'primary' && player.primaryWeapon) {
+    player.activeSlot = 'primary';
+    send(player, { type: 'weaponEquipped', slot: 'primary', weapon: player.primaryWeapon });
+  }
+}
+
+function handleReload(room, player) {
+  if (!player.alive || player.reloading) return;
+  const wId = getActiveWeaponId(player);
+  const weapon = WEAPON_DEFS[wId];
+  const ammo = player.ammo[wId];
+  if (!ammo || ammo.mag >= weapon.magSize || ammo.reserve <= 0) return;
+  player.reloading = true;
+  player.reloadEndsAt = now() + weapon.reloadMs;
+  send(player, { type: 'reloadStart', weapon: wId, endsAt: player.reloadEndsAt });
+}
+
+function finishReload(player) {
+  const wId = getActiveWeaponId(player);
+  const weapon = WEAPON_DEFS[wId];
+  const ammo = player.ammo[wId];
+  if (!ammo) return;
+  const need = weapon.magSize - ammo.mag;
+  const take = Math.min(need, ammo.reserve);
+  ammo.mag += take;
+  ammo.reserve -= take;
+  player.reloading = false;
+  send(player, { type: 'reloadDone', weapon: wId, mag: ammo.mag, reserve: ammo.reserve });
+}
+
+function pickupWeapon(room, player, pad) {
+  const wId = pad.weapon;
+  player.primaryWeapon = wId;
+  player.activeSlot = 'primary';
+  player.ammo[wId] = freshAmmo(wId);
+  player.reloading = false;
+  send(player, {
+    type: 'weaponPickup',
+    weapon: wId,
+    label: WEAPON_DEFS[wId].label,
+    mag: player.ammo[wId].mag,
+    reserve: player.ammo[wId].reserve,
+  });
 }
 
 function handleState(room, player, msg) {
@@ -269,9 +391,15 @@ function applyPowerup(room, player, pu) {
       player.hp = Math.min(GAME_CONFIG.maxHealth, player.hp + 40);
       send(player, { type: 'healed', hp: player.hp });
       break;
-    case 'ammo':
-      send(player, { type: 'ammoPickup', amount: 60 });
+    case 'ammo': {
+      const wId = getActiveWeaponId(player);
+      const ammo = player.ammo[wId];
+      if (ammo) {
+        ammo.reserve += 60;
+        send(player, { type: 'ammoPickup', weapon: wId, amount: 60, reserve: ammo.reserve });
+      }
       break;
+    }
     case 'speed':
       player.speedUntil = t + GAME_CONFIG.powerupDurationMs;
       break;
@@ -309,13 +437,32 @@ function gameTick(room) {
     }
     const py = pu.elevated || 0;
     for (const p of room.players.values()) {
-      if (!p.alive) continue;
+      if (!p.alive || p.isBot) continue;
       const dx = p.pos.x - pu.x, dz = p.pos.z - pu.z, dy = p.pos.y - py;
       if (dx * dx + dz * dz < 1.5 && Math.abs(dy) < 2) {
         applyPowerup(room, p, pu);
         break;
       }
     }
+  }
+
+  for (const pad of room.weaponPads) {
+    for (const p of room.players.values()) {
+      if (!p.alive || p.isBot) continue;
+      const dx = p.pos.x - pad.x, dz = p.pos.z - pad.z;
+      const r2 = WEAPON_PICKUP_RADIUS * WEAPON_PICKUP_RADIUS;
+      if (dx * dx + dz * dz < r2 && Math.abs(p.pos.y) < 2.5) {
+        if (p.primaryWeapon !== pad.weapon || p.activeSlot !== 'primary') {
+          pickupWeapon(room, p, pad);
+        }
+        break;
+      }
+    }
+  }
+
+  for (const p of room.players.values()) {
+    if (p.isBot || !p.reloading || !p.reloadEndsAt) continue;
+    if (t >= p.reloadEndsAt) finishReload(p);
   }
 
   if (humanCount(room) > 0 || (room.mode === 'practice' && hasPracticeBots(room))) {
@@ -327,6 +474,9 @@ function gameTick(room) {
       alive: p.alive, elim: p.eliminated, mov: p.moving,
       spd: p.speedUntil > t, dmg: p.damageUntil > t,
       bot: !!p.isBot,
+      slot: p.activeSlot || 'sidearm',
+      wpn: p.primaryWeapon || null,
+      eq: p.isBot ? 'ar' : getActiveWeaponId(p),
     }));
     broadcast(room, { type: 'snap', t, players });
   }
@@ -352,6 +502,8 @@ wss.on('connection', (ws) => {
     switch (msg.type) {
       case 'state': handleState(room, player, msg); break;
       case 'shoot': handleShoot(room, player, msg); break;
+      case 'weaponSwitch': handleWeaponSwitch(room, player, msg); break;
+      case 'reload': handleReload(room, player); break;
       case 'rejoin':
         if (player.eliminated) {
           player.eliminated = false;
