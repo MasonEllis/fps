@@ -9,7 +9,7 @@ import {
 } from '../shared/map.js';
 import {
   WEAPON_DEFS, WEAPON_WALL_POINTS, WEAPON_PICKUP_RADIUS, getActiveWeapon, getActiveWeaponId,
-  freshAmmo, initWeaponState, spreadDirection,
+  freshAmmo, initWeaponState, spreadDirection, computeHitDamage,
 } from '../shared/weapons.js';
 import {
   spawnPracticeBots, removePracticeBots, hasPracticeBots,
@@ -265,6 +265,7 @@ function fireShot(room, shooter, origin, dir, weaponId = null) {
   let bestDist = weapon.range;
   let bestHeadshot = false;
   let bestNx = bdx, bestNy = bdy, bestNz = bdz;
+  const pelletHits = new Map();
 
   for (let p = 0; p < pellets; p++) {
     const [nx, ny, nz] = spreadDirection(bdx, bdy, bdz, weapon.spread);
@@ -278,6 +279,18 @@ function fireShot(room, shooter, origin, dir, weaponId = null) {
       bestDist = hitDist;
       bestNx = nx; bestNy = ny; bestNz = nz;
     }
+
+    if (hitPlayer) {
+      let pelletDmg = computeHitDamage(weapon, hitDist);
+      if (headshot) pelletDmg *= weapon.headshotMultiplier;
+      const prev = pelletHits.get(hitPlayer.id);
+      if (prev) {
+        prev.damage += pelletDmg;
+        prev.headshot = prev.headshot || headshot;
+      } else {
+        pelletHits.set(hitPlayer.id, { target: hitPlayer, damage: pelletDmg, headshot });
+      }
+    }
   }
 
   const hitPoint = [ox + bestNx * bestDist, oy + bestNy * bestDist, oz + bestNz * bestDist];
@@ -288,17 +301,18 @@ function fireShot(room, shooter, origin, dir, weaponId = null) {
     surface: bestHit ? 'player' : (bestDist < weapon.range ? 'world' : 'none'),
   }, shooter.id);
 
-  if (!bestHit) {
+  if (pelletHits.size === 0) {
     if (!shooter.isBot && ammo && ammo.mag === 0) {
       send(shooter, { type: 'autoReload' });
     }
     return true;
   }
 
-  let dmg = weapon.damagePerHit;
-  if (bestHeadshot) dmg *= weapon.headshotMultiplier;
-  if (t < shooter.damageUntil) dmg *= GAME_CONFIG.damageBoostMultiplier;
-  applyDamage(room, shooter, bestHit, dmg, bestHeadshot, t);
+  const boost = t < shooter.damageUntil ? GAME_CONFIG.damageBoostMultiplier : 1;
+  for (const hit of pelletHits.values()) {
+    const dmg = Math.round(hit.damage * boost);
+    applyDamage(room, shooter, hit.target, dmg, hit.headshot, t);
+  }
 
   if (!shooter.isBot && ammo && ammo.mag === 0) {
     send(shooter, { type: 'autoReload' });

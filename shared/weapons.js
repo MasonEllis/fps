@@ -64,8 +64,9 @@ export const WEAPON_DEFS = {
     label: 'SHOTGUN',
     slot: 'primary',
     fireIntervalMs: 750,
-    damagePerHit: 12,
+    damagePerHit: 18,
     headshotMultiplier: 1.5,
+    damageFalloff: { near: 10, far: 45, minRatio: 0.22 },
     magSize: 6,
     reserveAmmo: 18,
     reloadMs: 1800,
@@ -151,4 +152,17 @@ export function spreadDirection(dx, dy, dz, spread) {
   const pitch = Math.asin(Math.max(-1, Math.min(1, dy))) + (Math.random() - 0.5) * spread;
   const cosP = Math.cos(pitch);
   return [-Math.sin(yaw) * cosP, Math.sin(pitch), -Math.cos(yaw) * cosP];
+}
+
+/** Per-pellet damage; optional falloff (e.g. shotgun) scales down at range. */
+export function computeHitDamage(weapon, distance) {
+  let dmg = weapon.damagePerHit;
+  const falloff = weapon.damageFalloff;
+  if (falloff && distance > falloff.near) {
+    const span = Math.max(0.001, falloff.far - falloff.near);
+    const t = Math.min(1, (distance - falloff.near) / span);
+    const mult = 1 + t * (falloff.minRatio - 1);
+    dmg *= mult;
+  }
+  return dmg;
 }
