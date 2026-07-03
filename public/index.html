@@ -26,10 +26,10 @@
       <div class="mic-setup">
         <label class="mic-label" for="micSelect">Microphone</label>
         <select id="micSelect" class="mic-select">
-          <option value="">Click "Set up mic" below first</option>
+          <option value="">No mic — voice chat off</option>
         </select>
         <button id="micSetupBtn" type="button" class="btn-mic">Set up mic</button>
-        <p id="micInfo" class="mic-info">Voice chat needs mic access before you join.</p>
+        <p id="micInfo" class="mic-info">Voice chat is optional. Your mic choice is remembered.</p>
       </div>
       <button id="joinBtn" class="btn-primary">JOIN PUBLIC LOBBY</button>
       <button id="practiceBtn" class="btn-practice">PRACTICE MODE</button>
@@ -45,11 +45,14 @@
         <div><kbd>R</kbd> reload</div>
         <div><kbd>TAB</kbd> scoreboard</div>
         <div><kbd>V</kbd> toggle voice</div>
+        <div><kbd>ESC</kbd> leave lobby</div>
         <div><kbd>1</kbd> thumbs up · <kbd>2</kbd> salute · <kbd>3</kbd> wave</div>
       </div>
       <p id="menuStatus" class="menu-status"></p>
     </div>
   </div>
+
+  <button id="leaveBtn" type="button" class="hud-leave-btn hidden" title="Leave lobby (Esc)">← Menu</button>
 
   <!-- ============ HUD ============ -->
   <div id="hud" class="hidden">
@@ -141,6 +144,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=25"></script>
+  <script type="module" src="js/main.js?v=26"></script>
 </body>
 </html>

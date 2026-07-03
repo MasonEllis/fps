@@ -23,6 +23,7 @@ export class HUD {
       lobbyPanel: $('lobbyPanel'),
       lobbyList: $('lobbyList'),
       lobbyCount: $('lobbyCount'),
+      leaveBtn: $('leaveBtn'),
     };
     this._vignetteTimer = null;
     this._bannerTimer = null;
@@ -32,6 +33,20 @@ export class HUD {
   showGame() {
     this.el.menu.classList.add('hidden');
     this.el.hud.classList.remove('hidden');
+    this.el.leaveBtn?.classList.remove('hidden');
+  }
+
+  showMenu() {
+    this.el.menu.classList.remove('hidden');
+    this.el.hud.classList.add('hidden');
+    this.el.leaveBtn?.classList.add('hidden');
+    this.hideDeath();
+    this.hideElimination();
+    this.setScoreboardVisible(false);
+    this.el.lobbyPanel?.classList.add('hidden');
+    this.el.voiceStatus?.classList.add('hidden');
+    this.el.topBanner.textContent = '';
+    this.el.topBanner.classList.remove('emote-toast');
   }
 
   setMenuStatus(text) { this.el.menuStatus.textContent = text; }

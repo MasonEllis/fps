@@ -67,6 +67,16 @@ export class NetClient {
     });
   }
 
+  close() {
+    if (this.ws) {
+      this.ws.onclose = null;
+      this.ws.close();
+      this.ws = null;
+    }
+    this.connected = false;
+    this.myId = null;
+  }
+
   send(msg) {
     if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(msg));
   }

@@ -60,6 +60,7 @@ let controls = null;
 let config = null;
 let weapons = null;
 let joined = false;
+let inGameSession = false;
 
 const remotes = new Map(); // id -> { info, avatar, target }
 const roster = new Map();  // id -> latest public info (all players incl. me)
@@ -497,11 +498,8 @@ function setupNetHandlers() {
   net.on('autoReload', () => startReload());
 
   net.on('disconnect', () => {
-    if (!joined) return;
-    if (voice.transmitting) net.send({ type: 'voiceTalking', talking: false });
-    hud.banner('DISCONNECTED FROM SERVER', 60000);
-    controls.enabled = false;
-    voice.destroy();
+    if (!inGameSession) return;
+    teardownSession({ banner: 'DISCONNECTED FROM SERVER' });
   });
 
   net.on('voiceTalking', (msg) => setTalking(msg.id, msg.talking));
@@ -515,8 +513,82 @@ function enterGame(spawn) {
     controls.setSpawn(spawn.pos[0], spawn.pos[1], spawn.pos[2], spawn.yaw ?? 0);
   }
   joined = true;
+  inGameSession = true;
   controls.enabled = true;
   controls.update(0);
+}
+
+function resetLocalPlayer() {
+  me.hp = 100;
+  me.lives = 5;
+  me.kills = 0;
+  me.deaths = 0;
+  me.alive = true;
+  me.eliminated = false;
+  me.activeSlot = 'sidearm';
+  me.primaryWeapon = null;
+  me.equippedWeapon = 'pistol';
+  me.ammo = { pistol: { mag: 12, reserve: 48 } };
+  me.reloading = false;
+  me.reloadEndsAt = 0;
+  me.lastShotAt = 0;
+  me.mouseDown = false;
+  me.aiming = false;
+  me.spd = false;
+  me.dmg = false;
+  me.emoteId = null;
+  me.emoteUntil = 0;
+}
+
+function teardownSession({ banner = null } = {}) {
+  if (!inGameSession) return;
+  inGameSession = false;
+  joined = false;
+
+  document.exitPointerLock();
+  me.mouseDown = false;
+  me.aiming = false;
+
+  if (voice.transmitting && net.connected) {
+    net.send({ type: 'voiceTalking', talking: false });
+    voice.setTransmitting(false);
+  }
+  voice.destroy();
+  voiceHudState = 'ready';
+
+  for (const id of [...remotes.keys()]) removeRemote(id);
+  remotes.clear();
+  roster.clear();
+
+  if (localEmoteSprite) {
+    scene.remove(localEmoteSprite);
+    localEmoteSprite = null;
+  }
+
+  if (controls) {
+    controls.dispose();
+    controls = null;
+  }
+
+  resetLocalPlayer();
+
+  if (hud) {
+    if (banner) hud.banner(banner, 60000);
+    hud.showMenu();
+  } else {
+    document.getElementById('menu')?.classList.remove('hidden');
+    document.getElementById('hud')?.classList.add('hidden');
+    document.getElementById('leaveBtn')?.classList.add('hidden');
+  }
+
+  joinBtn.disabled = false;
+  practiceBtn.disabled = false;
+}
+
+function leaveToMenu() {
+  if (!inGameSession) return;
+  teardownSession();
+  net.close();
 }
 
 // ---------- join flow ----------
@@ -565,20 +637,31 @@ async function refreshMicList() {
       const firstGood = [...micSelect.options].find((o) => !o.dataset.bad);
       if (firstGood) micSelect.value = firstGood.value;
     }
-    if (micSelect.value) localStorage.setItem('fps-mic', micSelect.value);
+    if (micSelect.value) {
+      localStorage.setItem('fps-mic', micSelect.value);
+      localStorage.setItem('fps-mic-ready', '1');
+    }
 
     const badCount = sorted.filter((d) => VoiceChat.isBadMic(d)).length;
     micInfo.textContent = badCount
       ? `${sorted.length} mic(s). Avoid ⚠ entries — Windows "Communications" mics cancel game audio and can silence your voice.`
-      : `${sorted.length} mic(s) ready. Pick your headset, then join.`;
+      : `${sorted.length} mic(s) ready. Voice chat is optional — join anytime.`;
     document.getElementById('menuStatus').textContent = '';
   } catch {
-    micInfo.textContent = 'Mic access denied. Allow microphone for this site in Brave → Settings → Privacy → Microphone.';
+    micInfo.textContent = 'Mic access denied. You can still play — set up mic later for voice chat.';
   }
   micSetupBtn.disabled = false;
 }
 
 micSetupBtn.addEventListener('click', () => refreshMicList());
+
+async function initMicPreferences() {
+  const saved = localStorage.getItem('fps-mic');
+  if (!saved) return;
+  await refreshMicList();
+}
+
+initMicPreferences();
 
 function refreshVoiceHud() {
   if (!joined || !hud) return;
@@ -586,10 +669,7 @@ function refreshVoiceHud() {
 }
 
 async function startGame(mode) {
-  if (mode === 'public' && !micSelect.value) {
-    document.getElementById('menuStatus').textContent = 'Click "Set up mic", choose your headset, then join.';
-    return;
-  }
+  if (inGameSession) return;
 
   const name = nameInput.value.trim() || 'Player' + Math.floor(Math.random() * 999);
   localStorage.setItem('fps-name', name);
@@ -604,6 +684,7 @@ async function startGame(mode) {
     config = welcome.config;
     weapons = welcome.weapons;
     hud = new HUD(config);
+    if (controls) controls.dispose();
     controls = new FirstPersonControls(camera, canvas, config);
     enterGame(welcome.spawn);
     net.flushHandlers();
@@ -612,7 +693,8 @@ async function startGame(mode) {
     voice.setEnabled(gameMode !== 'practice');
     setupVoiceHandlers();
     const preferredMic = micSelect.value || localStorage.getItem('fps-mic') || null;
-    const voiceOk = await voice.acquireMic(preferredMic);
+    const voiceOk = preferredMic ? await voice.acquireMic(preferredMic) : false;
+    if (voiceOk && micSelect.value) localStorage.setItem('fps-mic', micSelect.value);
 
     for (const p of welcome.players) {
       roster.set(p.id, { ...p, talking: !!p.talking });
@@ -646,14 +728,19 @@ async function startGame(mode) {
     }
     controls.lock();
   } catch (err) {
+    net.close();
+    if (inGameSession) teardownSession();
+    else {
+      joinBtn.disabled = false;
+      practiceBtn.disabled = false;
+    }
     document.getElementById('menuStatus').textContent = err.message || 'Connection failed';
-    joinBtn.disabled = false;
-    practiceBtn.disabled = false;
   }
 }
 
 joinBtn.addEventListener('click', () => startGame('public'));
 practiceBtn.addEventListener('click', () => startGame('practice'));
+document.getElementById('leaveBtn').addEventListener('click', () => leaveToMenu());
 
 document.getElementById('rejoinBtn').addEventListener('click', () => {
   net.send({ type: 'rejoin' });
@@ -702,6 +789,10 @@ document.addEventListener('wheel', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (!joined) return;
+  if (e.code === 'Escape') {
+    leaveToMenu();
+    return;
+  }
   if (e.code === 'KeyR') startReload();
   if (e.code === 'KeyV' && !e.repeat) {
     if (!voice.ready) {

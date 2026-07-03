@@ -65,6 +65,15 @@ export class FirstPersonControls {
     window.addEventListener('blur', this._onBlur);
   }
 
+  dispose() {
+    document.removeEventListener('mousemove', this._onMouseMove);
+    document.removeEventListener('keydown', this._onKeyDown);
+    document.removeEventListener('keyup', this._onKeyUp);
+    window.removeEventListener('blur', this._onBlur);
+    this.enabled = false;
+    this.keys.clear();
+  }
+
   lock() { this.dom.requestPointerLock(); }
   get isLocked() { return document.pointerLockElement === this.dom; }
   get crouching() { return this.crouchBlend > 0.5; }
