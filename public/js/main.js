@@ -148,6 +148,7 @@ function addRemote(info) {
   avatar.root.position.set(info.pos[0], info.pos[1], info.pos[2]);
   avatar.root.visible = info.alive;
   scene.add(avatar.root);
+  const equipped = info.eq || 'pistol';
   remotes.set(info.id, {
     info,
     avatar,
@@ -155,9 +156,10 @@ function addRemote(info) {
       pos: new THREE.Vector3(info.pos[0], info.pos[1], info.pos[2]),
       yaw: info.yaw || 0, pitch: info.pitch || 0,
       hp: info.hp, moving: false, crouching: false, spd: false, dmg: false,
-      emote: null, emoteUntil: 0, equipped: 'pistol',
+      emote: null, emoteUntil: 0, equipped,
     },
   });
+  setAvatarWeapon(avatar, equipped);
 }
 
 function removeRemote(id) {
@@ -499,6 +501,7 @@ function setupNetHandlers() {
 
   net.on('disconnect', () => {
     if (!inGameSession) return;
+    console.warn('[fps] disconnected from server');
     teardownSession({ banner: 'DISCONNECTED FROM SERVER' });
   });
 

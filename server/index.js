@@ -16,7 +16,7 @@ import {
 } from '../shared/emotes.js';
 import {
   spawnPracticeBots, removePracticeBots, hasPracticeBots,
-  tickBots, tickBotRespawns,
+  onPracticeHumanJoined, tickBots, tickBotRespawns,
 } from './bots.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -104,8 +104,8 @@ function relayVoiceChunk(room, from, msg) {
   }, from.id);
 }
 
-function spawnPlayer(room, player) {
-  const sp = pickSpawn(room);
+function spawnPlayer(room, player, spawnOverride = null) {
+  const sp = spawnOverride || pickSpawn(room);
   player.pos = { x: sp.x, y: sp.y, z: sp.z };
   player.yaw = sp.yaw;
   player.pitch = 0;
@@ -121,6 +121,11 @@ function spawnPlayer(room, player) {
   if (player.isBot && room.mode === 'practice') {
     player.lives = GAME_CONFIG.lives;
     player.eliminated = false;
+    const t = now();
+    player.engageAfter = t + 3000;
+    player.lastShotAt = t;
+    player.wanderAngle = Math.random() * Math.PI * 2;
+    player.nextTurnAt = t + 500 + Math.random() * 1500;
   }
   const respawnMsg = {
     type: 'respawn', id: player.id,
@@ -162,11 +167,15 @@ function handleJoin(room, ws, name) {
   ws._playerId = id;
   ws._room = room;
 
-  if (room.mode === 'practice' && !hasPracticeBots(room)) {
-    spawnPracticeBots(room, spawnPlayer);
+  if (room.mode === 'practice') {
+    spawnPlayer(room, player);
+    if (!hasPracticeBots(room)) {
+      spawnPracticeBots(room, spawnPlayer, player);
+    }
+    onPracticeHumanJoined(room, now());
+  } else {
+    spawnPlayer(room, player);
   }
-
-  spawnPlayer(room, player);
 
   send(player, {
     type: 'welcome',
@@ -191,6 +200,7 @@ function publicInfo(p) {
     alive: p.alive, eliminated: p.eliminated,
     isBot: !!p.isBot,
     talking: !!p.voiceTalking,
+    eq: getActiveWeaponId(p),
   };
 }
 
@@ -267,7 +277,7 @@ function fireShot(room, shooter, origin, dir, weaponId = null) {
 
   const weapon = weaponId
     ? WEAPON_DEFS[weaponId]
-    : (shooter.isBot ? WEAPON_DEFS.ar : getActiveWeapon(shooter));
+    : getActiveWeapon(shooter);
   if (!weapon) return false;
 
   if (t - shooter.lastShotAt < weapon.fireIntervalMs * 0.85) return false;
@@ -523,14 +533,20 @@ function gameTick(room) {
       bot: !!p.isBot,
       slot: p.activeSlot || 'sidearm',
       wpn: p.primaryWeapon || null,
-      eq: p.isBot ? 'ar' : getActiveWeaponId(p),
+      eq: getActiveWeaponId(p),
     }));
     broadcast(room, { type: 'snap', t, players });
   }
 }
 
 setInterval(() => {
-  for (const room of rooms.values()) gameTick(room);
+  for (const room of rooms.values()) {
+    try {
+      gameTick(room);
+    } catch (err) {
+      console.error(`[${room.code}] game tick error:`, err);
+    }
+  }
 }, 1000 / SNAPSHOT_HZ);
 
 wss.on('connection', (ws) => {

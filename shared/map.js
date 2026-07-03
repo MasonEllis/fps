@@ -226,3 +226,94 @@ export function raycastWorld(ox, oy, oz, dx, dy, dz, maxDist) {
   }
   return best;
 }
+
+export const STEP_UP = 0.55;
+
+/** Walkable ground height under (px, pz), matching client movement logic. */
+export function groundHeightAt(px, pz, py, bodyHeight = PLAYER_HEIGHT) {
+  let ground = 0;
+  for (const o of OBSTACLES) {
+    if (o.type === 'ramp') {
+      const h = rampHeightAt(o, px, pz);
+      if (h !== null && h > ground && h <= py + STEP_UP) ground = h;
+    } else if (o.type === 'box') {
+      const hw = o.w / 2, hd = o.d / 2;
+      if (px >= o.x - hw - PLAYER_RADIUS * 0.4 && px <= o.x + hw + PLAYER_RADIUS * 0.4 &&
+          pz >= o.z - hd - PLAYER_RADIUS * 0.4 && pz <= o.z + hd + PLAYER_RADIUS * 0.4) {
+        const top = o.y + o.h / 2;
+        if (top > ground && top <= py + STEP_UP) ground = top;
+      }
+    }
+  }
+  return ground;
+}
+
+export function clampToArena(x, z) {
+  const half = ARENA_SIZE / 2 - PLAYER_RADIUS - 0.5;
+  return {
+    x: Math.max(-half, Math.min(half, x)),
+    z: Math.max(-half, Math.min(half, z)),
+  };
+}
+
+/** Push a feet position out of walls, pillars, and crates. */
+export function resolveHorizontalCollisions(px, py, pz, bodyHeight = PLAYER_HEIGHT) {
+  const clamped = clampToArena(px, pz);
+  let x = clamped.x, z = clamped.z;
+
+  for (const o of OBSTACLES) {
+    if (o.type === 'ramp') continue;
+    if (o.type === 'cylinder') {
+      const dx = x - o.x, dz = z - o.z;
+      const distSq = dx * dx + dz * dz;
+      const minDist = o.r + PLAYER_RADIUS;
+      if (distSq < minDist * minDist && py < o.y + o.h / 2) {
+        const dist = Math.sqrt(distSq) || 0.001;
+        x = o.x + (dx / dist) * minDist;
+        z = o.z + (dz / dist) * minDist;
+      }
+      continue;
+    }
+    const top = o.y + o.h / 2;
+    const bottom = o.y - o.h / 2;
+    if (py + STEP_UP >= top) continue;
+    if (py + bodyHeight <= bottom) continue;
+    const hw = o.w / 2 + PLAYER_RADIUS, hd = o.d / 2 + PLAYER_RADIUS;
+    const ox = x - o.x, oz = z - o.z;
+    if (Math.abs(ox) < hw && Math.abs(oz) < hd) {
+      const penX = hw - Math.abs(ox);
+      const penZ = hd - Math.abs(oz);
+      if (penX < penZ) x = o.x + Math.sign(ox || 0.001) * hw;
+      else z = o.z + Math.sign(oz || 0.001) * hd;
+    }
+  }
+  return { x, z };
+}
+
+/** Apply horizontal delta with obstacle sliding and ground snap. Returns distance moved. */
+export function moveWithCollision(pos, mx, mz, bodyHeight = PLAYER_HEIGHT) {
+  const startX = pos.x, startZ = pos.z;
+  let x = pos.x + mx, z = pos.z + mz;
+  let resolved = resolveHorizontalCollisions(x, pos.y, z, bodyHeight);
+  x = resolved.x;
+  z = resolved.z;
+
+  const moved = Math.hypot(x - startX, z - startZ);
+  if (moved < 0.02 && (Math.abs(mx) > 0.001 || Math.abs(mz) > 0.001)) {
+    resolved = resolveHorizontalCollisions(startX + mx, pos.y, startZ, bodyHeight);
+    const slideX = resolved.x, slideZ = startZ;
+    if (Math.hypot(slideX - startX, slideZ - startZ) > moved) {
+      x = slideX;
+      z = slideZ;
+    } else {
+      resolved = resolveHorizontalCollisions(startX, pos.y, startZ + mz, bodyHeight);
+      x = startX;
+      z = resolved.z;
+    }
+  }
+
+  pos.x = x;
+  pos.z = z;
+  pos.y = groundHeightAt(pos.x, pos.z, pos.y, bodyHeight);
+  return Math.hypot(pos.x - startX, pos.z - startZ);
+}
